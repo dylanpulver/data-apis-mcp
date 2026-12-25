@@ -4,3 +4,4 @@ test/
 server.json
 glama.json
 *.mcpb
+.claude/
