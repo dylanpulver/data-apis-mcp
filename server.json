@@ -13,7 +13,7 @@
     {
       "registryType": "mcpb",
       "identifier": "https://github.com/dylanpulver/data-apis-mcp/releases/download/v0.1.0/data-apis-mcp.mcpb",
-      "fileSha256": "TBD",
+      "fileSha256": "1b01e7b7e67c8f8f88f96247faaea233a50a7f9d73827b0b9e06c76721a3febe",
       "transport": {
         "type": "stdio"
       },
