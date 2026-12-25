@@ -6,6 +6,15 @@ No dependencies: one file, Node 18 or newer.
 
 <!-- mcp-name: io.github.dylanpulver/data-apis-mcp -->
 
+## Try it in one paste
+
+Get a free RapidAPI key first (see [Get a key](#get-a-key)). Then paste this into Claude Code, or any coding agent that can run commands:
+
+```text
+Add the MCP server data-apis with my RapidAPI key: claude mcp add data-apis -e RAPIDAPI_KEY=<my key> -- npx -y github:dylanpulver/data-apis-mcp
+Then use it to: (1) check the Majestic Million rank of github.com and wikipedia.org, (2) show the World Bank trade balance for CAN for the last 3 years, and (3) find 3 recent EU tenders from Germany whose CPV code starts with 72 (IT services).
+```
+
 ## Tools
 
 | Tool | What it does | Get a key |
