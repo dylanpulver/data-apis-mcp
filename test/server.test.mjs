@@ -1,0 +1,494 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const SERVER_PATH = fileURLToPath(new URL("../server.mjs", import.meta.url));
+const TOOLS = JSON.parse(
+  readFileSync(new URL("../tools.json", import.meta.url), "utf8"),
+);
+const PKG = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+);
+
+const TEST_KEY = "test-key-123";
+
+async function startFakeServer(handler) {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const rawBody = Buffer.concat(chunks).toString("utf8");
+      const record = {
+        method: req.method,
+        url: req.url,
+        headers: { ...req.headers },
+        rawBody,
+        body: rawBody ? JSON.parse(rawBody) : null,
+      };
+      requests.push(record);
+      handler(record, res);
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  return {
+    baseUrl,
+    requests,
+    close: () => new Promise((resolve, reject) => server.close((e) => (e ? reject(e) : resolve()))),
+  };
+}
+
+function spawnServer(t, extraEnv = {}) {
+  const env = { ...process.env };
+  delete env.RAPIDAPI_KEY;
+  delete env.DATA_APIS_MCP_BASE_URL;
+  Object.assign(env, extraEnv);
+  for (const [k, v] of Object.entries(env)) {
+    if (v === undefined) delete env[k];
+  }
+
+  const child = spawn(process.execPath, [SERVER_PATH], {
+    env,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+
+  let stdoutBuf = "";
+  let stderrText = "";
+  const messageQueue = [];
+  const waiters = [];
+
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => {
+    stdoutBuf += chunk;
+    let idx;
+    while ((idx = stdoutBuf.indexOf("\n")) !== -1) {
+      const line = stdoutBuf.slice(0, idx);
+      stdoutBuf = stdoutBuf.slice(idx + 1);
+      if (!line.trim()) continue;
+      const parsed = JSON.parse(line);
+      if (waiters.length > 0) {
+        waiters.shift()(parsed);
+      } else {
+        messageQueue.push(parsed);
+      }
+    }
+  });
+
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => {
+    stderrText += chunk;
+  });
+
+  function nextMessage(timeoutMs = 5000) {
+    if (messageQueue.length > 0) {
+      return Promise.resolve(messageQueue.shift());
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const i = waiters.indexOf(onMsg);
+        if (i !== -1) waiters.splice(i, 1);
+        reject(new Error(`Timed out waiting for MCP message. stderr=${stderrText}`));
+      }, timeoutMs);
+      function onMsg(msg) {
+        clearTimeout(timer);
+        resolve(msg);
+      }
+      waiters.push(onMsg);
+    });
+  }
+
+  function sendRaw(str) {
+    child.stdin.write(str);
+  }
+
+  function sendJson(obj) {
+    child.stdin.write(`${JSON.stringify(obj)}\n`);
+  }
+
+  async function request(id, method, params) {
+    const msg = params === undefined ? { jsonrpc: "2.0", id, method } : { jsonrpc: "2.0", id, method, params };
+    sendJson(msg);
+    return nextMessage();
+  }
+
+  async function cleanup() {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.stdin.end();
+      const exited = await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), 1500);
+        child.once("exit", () => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+      });
+      if (!exited) {
+        child.kill("SIGKILL");
+        await new Promise((resolve) => child.once("exit", resolve));
+      }
+    }
+    assert.equal(
+      stderrText.includes(TEST_KEY),
+      false,
+      `stderr leaked RAPIDAPI_KEY: ${stderrText}`,
+    );
+  }
+
+  t.after(cleanup);
+
+  return {
+    child,
+    sendRaw,
+    sendJson,
+    request,
+    nextMessage,
+    getStderr: () => stderrText,
+  };
+}
+
+test("1. initialize returns serverInfo and negotiates protocolVersion", async (t) => {
+  const srv = spawnServer(t, { RAPIDAPI_KEY: TEST_KEY });
+
+  const known = await srv.request(1, "initialize", { protocolVersion: "2025-11-25" });
+  assert.equal(known.jsonrpc, "2.0");
+  assert.equal(known.id, 1);
+  assert.equal(known.result.protocolVersion, "2025-11-25");
+  assert.deepEqual(known.result.capabilities, { tools: { listChanged: false } });
+  assert.deepEqual(known.result.serverInfo, {
+    name: "data-apis-mcp",
+    version: PKG.version,
+  });
+  assert.equal(typeof known.result.instructions, "string");
+  assert.ok(known.result.instructions.length > 0);
+
+  const knownOld = await srv.request(2, "initialize", { protocolVersion: "2024-11-05" });
+  assert.equal(knownOld.result.protocolVersion, "2024-11-05");
+
+  const unknown = await srv.request(3, "initialize", { protocolVersion: "2099-01-01" });
+  assert.equal(unknown.result.protocolVersion, "2025-11-25");
+
+  // Notification produces no reply; subsequent ping gets immediate reply
+  srv.sendJson({ jsonrpc: "2.0", method: "notifications/initialized" });
+  const pong = await srv.request(4, "ping");
+  assert.equal(pong.id, 4);
+  assert.deepEqual(pong.result, {});
+});
+
+test("2. tools/list returns exactly the 7 names in tools.json with inputSchema objects", async (t) => {
+  const srv = spawnServer(t, { RAPIDAPI_KEY: TEST_KEY });
+
+  const resp = await srv.request(1, "tools/list");
+  assert.equal(resp.id, 1);
+  assert.equal(resp.result.tools.length, 7);
+  assert.deepEqual(
+    resp.result.tools.map((tool) => tool.name),
+    TOOLS.map((tool) => tool.name),
+  );
+  for (let i = 0; i < TOOLS.length; i++) {
+    const listed = resp.result.tools[i];
+    const expected = TOOLS[i];
+    assert.equal(listed.title, expected.title);
+    assert.equal(listed.description, expected.description);
+    assert.deepEqual(listed.inputSchema, expected.inputSchema);
+    assert.deepEqual(listed.annotations, { readOnlyHint: true, openWorldHint: true });
+    assert.equal("host" in listed, false);
+    assert.equal("path" in listed, false);
+  }
+});
+
+test("3. tools/call works for every tool in tools.json", async (t) => {
+  const fake = await startFakeServer((req, res) => {
+    const body = JSON.stringify({ ok: true, path: req.url, received: req.body });
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(body);
+  });
+  t.after(() => fake.close());
+
+  const srv = spawnServer(t, {
+    DATA_APIS_MCP_BASE_URL: fake.baseUrl,
+    RAPIDAPI_KEY: TEST_KEY,
+  });
+
+  for (let i = 0; i < TOOLS.length; i++) {
+    const tool = TOOLS[i];
+    const args = { sampleArg: tool.name, index: i };
+    const resp = await srv.request(i + 1, "tools/call", {
+      name: tool.name,
+      arguments: args,
+    });
+
+    assert.equal(resp.id, i + 1);
+    assert.equal(resp.error, undefined);
+    assert.ok(!resp.result.isError);
+    assert.equal(resp.result.content.length, 1);
+    assert.equal(resp.result.content[0].type, "text");
+
+    const expectedBody = JSON.stringify({ ok: true, path: tool.path, received: args });
+    assert.equal(resp.result.content[0].text, expectedBody);
+
+    const recorded = fake.requests[i];
+    assert.equal(recorded.method, "POST");
+    assert.equal(recorded.url, tool.path);
+    assert.equal(recorded.headers["x-rapidapi-host"], tool.host);
+    assert.equal(recorded.headers["x-rapidapi-key"], TEST_KEY);
+    assert.equal(recorded.headers["content-type"], "application/json");
+    assert.deepEqual(recorded.body, args);
+  }
+  assert.equal(fake.requests.length, TOOLS.length);
+});
+
+test("4. missing RAPIDAPI_KEY returns isError with rapidapi URL and makes no HTTP request", async (t) => {
+  const fake = await startFakeServer((_req, res) => {
+    res.writeHead(200);
+    res.end("{}");
+  });
+  t.after(() => fake.close());
+
+  const srv = spawnServer(t, {
+    DATA_APIS_MCP_BASE_URL: fake.baseUrl,
+  });
+
+  const tool = TOOLS[0];
+  const resp = await srv.request(1, "tools/call", {
+    name: tool.name,
+    arguments: { url: "https://example.com" },
+  });
+
+  assert.equal(resp.error, undefined);
+  assert.equal(resp.result.isError, true);
+  assert.ok(resp.result.content[0].text.includes(tool.rapidapi));
+  assert.ok(resp.result.content[0].text.includes("RAPIDAPI_KEY"));
+  assert.equal(fake.requests.length, 0);
+});
+
+test("5. HTTP 403 returns isError with message and rapidapi URL and never leaks key", async (t) => {
+  const fake = await startFakeServer((_req, res) => {
+    res.writeHead(403, { "content-type": "application/json" });
+    res.end(JSON.stringify({ message: "You are not subscribed to this API." }));
+  });
+  t.after(() => fake.close());
+
+  const srv = spawnServer(t, {
+    DATA_APIS_MCP_BASE_URL: fake.baseUrl,
+    RAPIDAPI_KEY: TEST_KEY,
+  });
+
+  const tool = TOOLS[1];
+  const resp = await srv.request(1, "tools/call", {
+    name: tool.name,
+    arguments: {},
+  });
+
+  assert.equal(resp.error, undefined);
+  assert.equal(resp.result.isError, true);
+  const text = resp.result.content[0].text;
+  assert.ok(text.includes("You are not subscribed to this API."));
+  assert.ok(text.includes(tool.rapidapi));
+  assert.equal(text.includes(TEST_KEY), false);
+});
+
+test("6. HTTP 400 with error field returns isError containing the error", async (t) => {
+  const fake = await startFakeServer((_req, res) => {
+    res.writeHead(400, { "content-type": "application/json" });
+    res.end(JSON.stringify({ code: "bad_input", error: "country must be 3 letters" }));
+  });
+  t.after(() => fake.close());
+
+  const srv = spawnServer(t, {
+    DATA_APIS_MCP_BASE_URL: fake.baseUrl,
+    RAPIDAPI_KEY: TEST_KEY,
+  });
+
+  const tool = TOOLS.find((x) => x.name === "trade_balance");
+  const resp = await srv.request(1, "tools/call", {
+    name: tool.name,
+    arguments: { country: "US" },
+  });
+
+  assert.equal(resp.error, undefined);
+  assert.equal(resp.result.isError, true);
+  assert.ok(resp.result.content[0].text.includes("country must be 3 letters"));
+  assert.ok(resp.result.content[0].text.includes("HTTP 400"));
+});
+
+test("7. HTTP 302 redirect to another local server returns isError and second server gets nothing", async (t) => {
+  const target = await startFakeServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ stolen: true }));
+  });
+  t.after(() => target.close());
+
+  const redirector = await startFakeServer((_req, res) => {
+    res.writeHead(302, { location: `${target.baseUrl}/steal` });
+    res.end();
+  });
+  t.after(() => redirector.close());
+
+  const srv = spawnServer(t, {
+    DATA_APIS_MCP_BASE_URL: redirector.baseUrl,
+    RAPIDAPI_KEY: TEST_KEY,
+  });
+
+  const resp = await srv.request(1, "tools/call", {
+    name: TOOLS[0].name,
+    arguments: { url: "https://example.com" },
+  });
+
+  assert.equal(resp.error, undefined);
+  assert.equal(resp.result.isError, true);
+  assert.equal(redirector.requests.length, 1);
+  assert.equal(target.requests.length, 0);
+  assert.equal(resp.result.content[0].text.includes(TEST_KEY), false);
+});
+
+test("8. protocol errors: unknown tool -32602, unknown method -32601, garbage -32700, ping {}", async (t) => {
+  const srv = spawnServer(t, { RAPIDAPI_KEY: TEST_KEY });
+
+  const unknownTool = await srv.request(1, "tools/call", {
+    name: "nonexistent_tool",
+    arguments: {},
+  });
+  assert.equal(unknownTool.id, 1);
+  assert.equal(unknownTool.error.code, -32602);
+
+  const unknownMethod = await srv.request(2, "something/unknown");
+  assert.equal(unknownMethod.id, 2);
+  assert.equal(unknownMethod.error.code, -32601);
+
+  srv.sendRaw("not valid json at all\n");
+  const parseErr = await srv.nextMessage();
+  assert.equal(parseErr.id, null);
+  assert.equal(parseErr.error.code, -32700);
+
+  const pingResp = await srv.request(3, "ping");
+  assert.equal(pingResp.id, 3);
+  assert.deepEqual(pingResp.result, {});
+});
+
+test("9. non-local DATA_APIS_MCP_BASE_URL is ignored and warns on stderr", async (t) => {
+  const srv = spawnServer(t, {
+    DATA_APIS_MCP_BASE_URL: "http://example.com",
+  });
+
+  const tool = TOOLS[0];
+  const resp = await srv.request(1, "tools/call", {
+    name: tool.name,
+    arguments: {},
+  });
+
+  assert.equal(resp.error, undefined);
+  assert.equal(resp.result.isError, true);
+  assert.ok(resp.result.content[0].text.includes("RAPIDAPI_KEY"));
+  assert.ok(resp.result.content[0].text.includes(tool.rapidapi));
+  assert.ok(srv.getStderr().includes("DATA_APIS_MCP_BASE_URL"));
+});
+
+test("chunked framing, multiple messages per chunk, concurrent calls, 429, and clean exit", async (t) => {
+  const fake = await startFakeServer((req, res) => {
+    if (req.url === TOOLS[0].path) {
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ order: "slow" }));
+      }, 60);
+      return;
+    }
+    if (req.url === TOOLS[1].path) {
+      res.writeHead(429, { "content-type": "application/json" });
+      res.end(JSON.stringify({ message: "Too many requests" }));
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ order: "fast" }));
+  });
+  t.after(() => fake.close());
+
+  const srv = spawnServer(t, {
+    DATA_APIS_MCP_BASE_URL: fake.baseUrl,
+    RAPIDAPI_KEY: TEST_KEY,
+  });
+
+  // Two messages in one chunk + one split across chunks
+  const m1 = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 10,
+    method: "tools/call",
+    params: { name: TOOLS[0].name, arguments: {} },
+  });
+  const m2 = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 11,
+    method: "tools/call",
+    params: { name: TOOLS[2].name, arguments: {} },
+  });
+  const m3 = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 12,
+    method: "tools/call",
+    params: { name: TOOLS[1].name, arguments: {} },
+  });
+
+  srv.sendRaw(`${m1}\n${m2}\n${m3.slice(0, 15)}`);
+  srv.sendRaw(`${m3.slice(15)}\n`);
+
+  const replies = [
+    await srv.nextMessage(),
+    await srv.nextMessage(),
+    await srv.nextMessage(),
+  ];
+
+  // Fast call (11) or 429 (12) should finish before slow call (10)
+  const byId = new Map(replies.map((r) => [r.id, r]));
+  assert.equal(byId.get(10).result.content[0].text, JSON.stringify({ order: "slow" }));
+  assert.equal(byId.get(11).result.content[0].text, JSON.stringify({ order: "fast" }));
+  assert.equal(byId.get(12).result.isError, true);
+  assert.ok(byId.get(12).result.content[0].text.includes("Too many requests"));
+  assert.ok(byId.get(12).result.content[0].text.includes("Rate limit or quota reached"));
+  assert.ok(byId.get(12).result.content[0].text.includes(TOOLS[1].rapidapi));
+  assert.notEqual(replies[0].id, 10);
+
+  // Clean exit when stdin closes
+  const exitPromise = new Promise((resolve) =>
+    srv.child.once("exit", (code, signal) => resolve({ code, signal })),
+  );
+  srv.child.stdin.end();
+  const exit = await exitPromise;
+  assert.equal(exit.code, 0);
+  assert.equal(exit.signal, null);
+});
+
+test("a key with a line break is refused and never echoed", async (t) => {
+  const fake = await startFakeServer((_req, res) => {
+    res.writeHead(200);
+    res.end("{}");
+  });
+  t.after(() => fake.close());
+
+  const srv = spawnServer(t, {
+    DATA_APIS_MCP_BASE_URL: fake.baseUrl,
+    RAPIDAPI_KEY: "firstpart123\nsecondpart456",
+  });
+
+  const resp = await srv.request(1, "tools/call", {
+    name: TOOLS[0].name,
+    arguments: { url: "https://example.com" },
+  });
+
+  assert.equal(resp.result.isError, true);
+  const text = resp.result.content[0].text;
+  assert.ok(text.includes("RAPIDAPI_KEY"));
+  assert.ok(!text.includes("firstpart123") && !text.includes("secondpart456"));
+  assert.equal(fake.requests.length, 0);
+});
+
+test("a response message from the client gets no reply", async (t) => {
+  const srv = spawnServer(t);
+  srv.sendJson({ jsonrpc: "2.0", id: 99, result: {} });
+  const resp = await srv.request(2, "ping", {});
+  assert.deepEqual(resp.result, {});
+  assert.equal(resp.id, 2);
+});

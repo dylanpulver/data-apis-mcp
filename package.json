@@ -1,0 +1,25 @@
+{
+  "name": "data-apis-mcp",
+  "version": "0.1.0",
+  "description": "MCP server with seven public-data tools (screenshots, EU tenders, contractor licenses, domain rank, Sweden jobs, Wikipedia pageviews, trade balance) through your own RapidAPI key.",
+  "type": "module",
+  "license": "MIT",
+  "mcpName": "io.github.dylanpulver/data-apis-mcp",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dylanpulver/data-apis-mcp"
+  },
+  "bin": {
+    "data-apis-mcp": "server.mjs"
+  },
+  "files": [
+    "server.mjs",
+    "tools.json"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,68 @@
+# data-apis-mcp
+
+An MCP server that gives AI assistants seven public-data tools. Each tool calls one API on RapidAPI with **your own RapidAPI key**, so calls are billed to your RapidAPI account. Every API has a free Basic plan of 20 calls a month.
+
+No dependencies: one file, Node 18 or newer.
+
+<!-- mcp-name: io.github.dylanpulver/data-apis-mcp -->
+
+## Tools
+
+| Tool | What it does | Get a key |
+|---|---|---|
+| `screenshot_page` | A whole web page as one PNG or JPEG, scrolled first so lazy images and late sections load | [Full-Page Screenshot](https://rapidapi.com/dylanryanpulver/api/full-page-screenshot-scrolls-first) |
+| `search_eu_tenders` | EU public procurement notices from TED by keyword, buyer country, CPV code, notice type and date | [EU Tender Search](https://rapidapi.com/dylanryanpulver/api/eu-tender-search-ted) |
+| `search_contractor_licenses` | Contractor license records in Oregon, Washington and Texas by license number, business name, trade, place or expiry | [US Contractor License Lookup](https://rapidapi.com/dylanryanpulver/api/us-contractor-license-lookup-or-wa-tx) |
+| `domain_rank` | Majestic Million global and TLD rank for up to 10 domains, with referring subnets and IPs | [Domain Rank Checker](https://rapidapi.com/dylanryanpulver/api/domain-rank-checker-majestic-million) |
+| `search_sweden_jobs` | Swedish job ads from Platsbanken by keyword, occupation, municipality, region, remote work and date | [Sweden Job Ads](https://rapidapi.com/dylanryanpulver/api/sweden-job-ads-platsbanken) |
+| `wikipedia_pageviews` | Daily Wikipedia pageviews for up to 10 articles, with 7-day and 30-day change, peak day and a spike flag | [Wikipedia Pageview Trends](https://rapidapi.com/dylanryanpulver/api/wikipedia-pageview-trends) |
+| `trade_balance` | External balance on goods and services (current USD) by country, newest years first, from the World Bank | [Trade Balance by Country](https://rapidapi.com/dylanryanpulver/api/trade-balance-by-country-world-bank) |
+
+Most tools return up to 10 rows per call as `{ "count", "results", "source" }`. Keep the `source` credit when you share results.
+
+## Get a key
+
+1. Open the RapidAPI page of each API you want (links above) and subscribe. The Basic plan is free for 20 calls a month; the pay-per-use plan is priced per call on each page.
+2. Copy your key (`X-RapidAPI-Key`) from the code snippet on any of those pages, or from your RapidAPI apps page under Authorization. One key works for every API you subscribe to.
+
+Without `RAPIDAPI_KEY` set, each tool returns a short message with the page to subscribe on.
+
+## Install
+
+Claude Desktop, Cursor, or any client that takes a JSON config:
+
+```json
+{
+  "mcpServers": {
+    "data-apis": {
+      "command": "npx",
+      "args": ["-y", "github:dylanpulver/data-apis-mcp"],
+      "env": { "RAPIDAPI_KEY": "your-rapidapi-key" }
+    }
+  }
+}
+```
+
+Claude Code:
+
+```sh
+claude mcp add data-apis -e RAPIDAPI_KEY=your-rapidapi-key -- npx -y github:dylanpulver/data-apis-mcp
+```
+
+Claude Desktop also takes the one-click bundle `data-apis-mcp.mcpb` from the [latest release](https://github.com/dylanpulver/data-apis-mcp/releases/latest); it asks for the key on install.
+
+## How your key is handled
+
+The key goes only to `https://<api>.p.rapidapi.com` in the `X-RapidAPI-Key` header. Redirects are refused, so it is never sent to another host. The server writes nothing to disk and never logs your key, your arguments or the results.
+
+## Develop
+
+```sh
+npm test
+```
+
+The tests run every tool against a local fake server; they make no network calls.
+
+## License
+
+MIT

@@ -1,0 +1,85 @@
+{
+  "manifest_version": "0.3",
+  "name": "data-apis-mcp",
+  "display_name": "Data APIs (RapidAPI)",
+  "version": "0.1.0",
+  "description": "Seven public-data tools for AI assistants: full-page screenshots, EU tenders, US contractor licenses, domain rank, Sweden job ads, Wikipedia pageviews and trade balance. Uses your own RapidAPI key.",
+  "author": {
+    "name": "dylanpulver",
+    "url": "https://github.com/dylanpulver"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dylanpulver/data-apis-mcp"
+  },
+  "homepage": "https://github.com/dylanpulver/data-apis-mcp",
+  "license": "MIT",
+  "keywords": [
+    "rapidapi",
+    "screenshot",
+    "tenders",
+    "procurement",
+    "contractor-license",
+    "domain-rank",
+    "jobs",
+    "wikipedia",
+    "trade"
+  ],
+  "server": {
+    "type": "node",
+    "entry_point": "server.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/server.mjs"
+      ],
+      "env": {
+        "RAPIDAPI_KEY": "${user_config.rapidapi_key}"
+      }
+    }
+  },
+  "user_config": {
+    "rapidapi_key": {
+      "type": "string",
+      "title": "RapidAPI key",
+      "description": "Your own RapidAPI key. Calls are billed to your RapidAPI account; each API has a free plan.",
+      "sensitive": true,
+      "required": true
+    }
+  },
+  "tools": [
+    {
+      "name": "screenshot_page",
+      "description": "A whole web page as one PNG or JPEG, top to bottom, after scrolling it so lazy pictures and late sections load."
+    },
+    {
+      "name": "search_eu_tenders",
+      "description": "Search EU public procurement notices from TED by keyword, buyer country, CPV code, notice type and publication date."
+    },
+    {
+      "name": "search_contractor_licenses",
+      "description": "Search public contractor license records in Oregon, Washington and Texas by license number, business name, trade, location or expiration date."
+    },
+    {
+      "name": "domain_rank",
+      "description": "Look up the Majestic Million global and TLD rank of up to 10 domains or URLs per call, with referring subnet and IP counts."
+    },
+    {
+      "name": "search_sweden_jobs",
+      "description": "Search Swedish job ads from Arbetsf\u00f6rmedlingen\u2019s Platsbanken by keyword, occupation, municipality, region, remote work and posting date."
+    },
+    {
+      "name": "wikipedia_pageviews",
+      "description": "Daily Wikipedia pageviews for companies, products and topics, with 7-day and 30-day change, peak day and spike flag."
+    },
+    {
+      "name": "trade_balance",
+      "description": "Get external balance on goods and services (current USD) by country."
+    }
+  ],
+  "compatibility": {
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  }
+}

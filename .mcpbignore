@@ -1,0 +1,6 @@
+test/
+.git/
+.gitignore
+server.json
+glama.json
+*.mcpb

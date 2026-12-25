@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+import { readFileSync } from "node:fs";
+
+const VERSIONS = new Set(["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]);
+const DEFAULT_VERSION = "2025-11-25";
+const LOCAL_BASE_RE = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
+const TIMEOUT_MS = 120_000;
+
+const readJson = (rel) => JSON.parse(readFileSync(new URL(rel, import.meta.url), "utf8"));
+const pkg = readJson("./package.json");
+const rawTools = readJson("./tools.json");
+const toolsByName = new Map(rawTools.map((t) => [t.name, t]));
+const listedTools = rawTools.map(({ name, title, description, inputSchema }) => ({
+  name,
+  title,
+  description,
+  inputSchema,
+  annotations: { readOnlyHint: true, openWorldHint: true },
+}));
+
+let baseUrlOverride = null;
+const rawBaseUrl = process.env.DATA_APIS_MCP_BASE_URL;
+if (rawBaseUrl) {
+  if (LOCAL_BASE_RE.test(rawBaseUrl)) {
+    baseUrlOverride = rawBaseUrl;
+  } else {
+    process.stderr.write("Warning: ignoring non-local DATA_APIS_MCP_BASE_URL\n");
+  }
+}
+
+const send = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`);
+const sendResult = (id, result) => send({ jsonrpc: "2.0", id, result });
+const sendError = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
+const toolResult = (text, isError = false) =>
+  isError ? { content: [{ type: "text", text }], isError: true } : { content: [{ type: "text", text }] };
+
+function extractErrorDetail(bodyText) {
+  try {
+    const parsed = JSON.parse(bodyText);
+    if (parsed && typeof parsed === "object") {
+      if (typeof parsed.error === "string" && parsed.error) return parsed.error;
+      if (typeof parsed.message === "string" && parsed.message) return parsed.message;
+    }
+  } catch {
+    // non-JSON body
+  }
+  return bodyText.slice(0, 300);
+}
+
+function formatNetworkError(toolName, err, apiKey) {
+  const name = err && typeof err.name === "string" ? err.name : "Error";
+  const msg = err && typeof err.message === "string" ? err.message : String(err);
+  const code = err && err.cause && typeof err.cause.code === "string" ? ` (${err.cause.code})` : "";
+  return `${toolName} failed: ${name}: ${msg}${code}`.split(apiKey).join("[key]").slice(0, 300);
+}
+
+async function callTool(tool, args) {
+  const apiKey = (process.env.RAPIDAPI_KEY ?? "").trim();
+  if (!apiKey) {
+    return toolResult(
+      `Set RAPIDAPI_KEY to your own RapidAPI key. Calls are billed to your RapidAPI account. Subscribe to this API (free plan available) and copy the key from: ${tool.rapidapi}`,
+      true,
+    );
+  }
+  if (!/^[\x21-\x7e]+$/.test(apiKey)) {
+    return toolResult("RAPIDAPI_KEY contains spaces, line breaks or other characters a key cannot have. Copy it again as one line.", true);
+  }
+
+  const url = `${baseUrlOverride ?? `https://${tool.host}`}${tool.path}`;
+  let res;
+  let bodyText;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "x-rapidapi-key": apiKey,
+        "x-rapidapi-host": tool.host,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(args ?? {}),
+      redirect: "error",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    bodyText = await res.text();
+  } catch (err) {
+    return toolResult(formatNetworkError(tool.name, err, apiKey), true);
+  }
+
+  if (res.ok) return toolResult(bodyText);
+
+  const detail = extractErrorDetail(bodyText);
+  let text = detail
+    ? `${tool.name} failed: HTTP ${res.status}. ${detail}`
+    : `${tool.name} failed: HTTP ${res.status}.`;
+  if (res.status === 401 || res.status === 403) {
+    text += ` Check RAPIDAPI_KEY and that you are subscribed to this API: ${tool.rapidapi}`;
+  } else if (res.status === 429) {
+    text += ` Rate limit or quota reached; try again later or check your plan on ${tool.rapidapi}`;
+  }
+  return toolResult(text, true);
+}
+
+async function handleMessage(msg) {
+  if (!msg || typeof msg !== "object" || Array.isArray(msg)) {
+    sendError(null, -32600, "Invalid Request");
+    return;
+  }
+  if (!Object.prototype.hasOwnProperty.call(msg, "id") || msg.id === undefined) return;
+  if (!("method" in msg) && ("result" in msg || "error" in msg)) return; // a response from the client: no reply
+
+  const { id, method, params } = msg;
+  if (typeof method !== "string") {
+    sendError(id, -32600, "Invalid Request");
+    return;
+  }
+
+  if (method === "initialize") {
+    const reqVer = params && typeof params === "object" ? params.protocolVersion : undefined;
+    sendResult(id, {
+      protocolVersion: VERSIONS.has(reqVer) ? reqVer : DEFAULT_VERSION,
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: { name: "data-apis-mcp", version: pkg.version },
+      instructions: "Public-data tools served through RapidAPI. Each call uses the RAPIDAPI_KEY set for this server and is billed to that RapidAPI account.",
+    });
+    return;
+  }
+  if (method === "ping") return sendResult(id, {});
+  if (method === "tools/list") return sendResult(id, { tools: listedTools });
+  if (method === "tools/call") {
+    const name = params && typeof params === "object" ? params.name : undefined;
+    const tool = typeof name === "string" ? toolsByName.get(name) : undefined;
+    if (!tool) return sendError(id, -32602, "Unknown tool");
+    const args = params && typeof params === "object" ? params.arguments : undefined;
+    return sendResult(id, await callTool(tool, args));
+  }
+
+  sendError(id, -32601, "Method not found");
+}
+
+function processLine(line) {
+  const trimmed = line.trim();
+  if (!trimmed) return;
+  let msg;
+  try {
+    msg = JSON.parse(trimmed);
+  } catch {
+    sendError(null, -32700, "Parse error");
+    return;
+  }
+  handleMessage(msg).catch(() => {
+    if (msg && typeof msg === "object" && Object.prototype.hasOwnProperty.call(msg, "id") && msg.id !== undefined) {
+      sendError(msg.id, -32603, "Internal error");
+    }
+  });
+}
+
+process.stdout.on("error", () => {});
+
+let buffer = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  let idx;
+  while ((idx = buffer.indexOf("\n")) !== -1) {
+    processLine(buffer.slice(0, idx));
+    buffer = buffer.slice(idx + 1);
+  }
+});
+process.stdin.on("end", () => {
+  if (buffer.length > 0) {
+    processLine(buffer);
+    buffer = "";
+  }
+});
