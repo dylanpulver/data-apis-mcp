@@ -1,5 +1,7 @@
 # data-apis-mcp
 
+[![dylanpulver/data-apis-mcp MCP server](https://glama.ai/mcp/servers/dylanpulver/data-apis-mcp/badges/score.svg)](https://glama.ai/mcp/servers/dylanpulver/data-apis-mcp)
+
 An MCP server that gives AI assistants seven public-data tools. Each tool calls one API on RapidAPI with **your own RapidAPI key**, so calls are billed to your RapidAPI account. Every API has a free Basic plan of 20 calls a month.
 
 No dependencies: one file, Node 18 or newer.
