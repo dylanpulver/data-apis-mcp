@@ -48,12 +48,13 @@ function extractErrorDetail(bodyText) {
 }
 
 // Where the key shows in a reply, as sent or written with escapes (\u0074, \/, even escaped twice), put a mark in its place.
-// The text is read one escape at a time, a few rounds deep; an escape that reads as a character no key holds (\t, \u1234) is read
-// as its letters (t, u1234), and each reading is also read with every backslash dropped. Only whole escapes and characters that make up
+// The text is read one escape at a time, a few rounds deep, two ways: as JSON reads it, and with an escape that reads as a character
+// no key holds (\t, \u1234) read as its letters (t, u1234); each reading is also read with every backslash dropped. Only whole escapes and characters that make up
 // the key are replaced (outside a string, the whole bare value), so every other byte stays as sent. When that cannot be done
 // cleanly (the key still shows after, or a JSON reply would stop being JSON) the whole reply is held back: a lost reply, never a shown key.
 const KEY_CHAR = /^[\x21-\x7e]$/;
-function readEscapes(s) {
+const JSON_READS = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+function readEscapes(s, letters) {
   const parts = [];   // [start, end, what it reads as]
   let escapes = 0;
   for (let i = 0; i < s.length; ) {
@@ -62,9 +63,9 @@ function readEscapes(s) {
       const hex = s.slice(i + 2, i + 6);
       if (s[i + 1] === "u" && /^[0-9a-fA-F]{4}$/.test(hex)) {
         const ch = String.fromCharCode(parseInt(hex, 16));
-        parts.push([i, i + 6, KEY_CHAR.test(ch) ? ch : `u${hex}`]);
+        parts.push([i, i + 6, letters && !KEY_CHAR.test(ch) ? `u${hex}` : ch]);
         i += 6;
-      } else { parts.push([i, i + 2, s[i + 1]]); i += 2; }
+      } else { parts.push([i, i + 2, (!letters && JSON_READS[s[i + 1]]) || s[i + 1]]); i += 2; }
     } else { parts.push([i, i + 1, s[i]]); i += 1; }
   }
   return { parts, escapes };
@@ -86,20 +87,22 @@ function hideOnce(text, key, mark, json) {
     for (let i = 0; i < s.length; i++) if (s[i] !== "\\") { bare += s[i]; f.push(from ? from[i] : i); t.push(to ? to[i] : i + 1); }
     look(bare, f, t);
   };
-  const raw = readEscapes(text).parts;
-  let s = text, from = null, to = null;
-  for (let round = 0; round < 6; round++) {
-    look(s, from, to);
-    lookBare(s, from, to);
-    const { parts, escapes } = round === 0 ? { parts: raw, escapes: 1 } : readEscapes(s);
-    if (!escapes) break;
-    let next = "";
-    const f = [], t = [];
-    for (const [a, b, r] of parts) {
-      for (let k = 0; k < r.length; k++) { next += r[k]; f.push(from ? from[a] : a); t.push(to ? to[b - 1] : b); }
+  const raw = readEscapes(text, true).parts;   // the escapes of the sent text: both ways cut it the same
+  for (const letters of [false, true]) {
+    let s = text, from = null, to = null;
+    for (let round = 0; round < 6; round++) {
+      look(s, from, to);
+      lookBare(s, from, to);
+      const { parts, escapes } = readEscapes(s, letters);
+      if (!escapes) break;
+      let next = "";
+      const f = [], t = [];
+      for (const [a, b, r] of parts) {
+        for (let k = 0; k < r.length; k++) { next += r[k]; f.push(from ? from[a] : a); t.push(to ? to[b - 1] : b); }
+      }
+      if (next === s) break;
+      s = next; from = f; to = t;
     }
-    if (next === s) break;
-    s = next; from = f; to = t;
   }
   if (!shown.includes(1)) return null;
   const hit = raw.map(([a, b]) => shown.subarray(a, b).includes(1));   // a whole escape goes when any of it is the key
@@ -125,6 +128,7 @@ function hideOnce(text, key, mark, json) {
 
 const parses = (s) => { try { JSON.parse(s); return true; } catch { return false; } };
 function hideKey(text, key) {
+  if (!text.includes(key) && !text.includes("\\")) return text;   // most replies: nothing to read
   const json = parses(text);
   const withheld = ["(reply held back: it holds the RAPIDAPI_KEY value)", "(reply held back)"].find((m) => !m.includes(key)) ?? "";
   for (const mark of ["[key]", "[hidden]", "*", "#", "~", "|"]) {   // a mark beside what is left can spell the key again: then try the next

@@ -722,6 +722,7 @@ test("key hiding: a nested escape read as letters, a key the quoted mark spells,
     ["ru", `{"x":"ru","ok":true}`, `{"x":"[key]","ok":"[key]"}`],
     [",", `[1,2]`, "(reply held back: it holds the RAPIDAPI_KEY value)"],
     ["x[", `{"v":"xx["}`, `{"v":"x*"}`],
+    ["Au004", `{"x":"\\u0041\\u004\\b"}`, `{"x":"[key]\\b"}`],
   ];
   for (const [key, body, want] of cases) {
     const fake = await startFakeServer((req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(body); });
