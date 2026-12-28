@@ -218,7 +218,7 @@ test("3. tools/call works for every tool in tools.json", async (t) => {
 
   for (let i = 0; i < TOOLS.length; i++) {
     const tool = TOOLS[i];
-    const args = { sampleArg: tool.name, index: i };
+    const args = { sampleArg: tool.name, index: tool.method === "GET" ? String(i) : i };
     const resp = await srv.request(i + 1, "tools/call", {
       name: tool.name,
       arguments: args,
@@ -549,9 +549,13 @@ test("pr_check_result refuses a runId that is not a string, and other tools drop
   const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
   const arr = await srv.request(1, "tools/call", { name: "pr_check_result", arguments: { runId: ["abcdefghijklmnopq"] } });
   assert.equal(arr.result.isError, true);
-  assert.match(arr.result.content[0].text, /runId must be a string/);
+  assert.match(arr.result.content[0].text, /every argument must be a string/);
   const obj = await srv.request(2, "tools/call", { name: "pr_check_result", arguments: { runId: { toString: null } } });
   assert.equal(obj.result.isError, true);
+  const num = await srv.request(4, "tools/call", { name: "pr_check_result", arguments: { runId: 12345 } });
+  assert.equal(num.result.isError, true);
+  const named = await srv.request(5, "tools/call", { name: "pr_check_result", arguments: { [TEST_KEY]: null } });
+  assert.ok(!named.result.content[0].text.includes(TEST_KEY));
   assert.equal(fake.requests.length, 0);
   const other = await srv.request(3, "tools/call", { name: "screenshot_page", arguments: { url: "https://example.com" } });
   assert.equal(other.result.isError, true);

@@ -78,9 +78,10 @@ async function callTool(tool, args) {
   // a GET tool sends its arguments as the query string; every other tool POSTs them as JSON
   const get = tool.method === "GET";
   const entries = get && args && typeof args === "object" && !Array.isArray(args) ? Object.entries(args) : [];
-  const bad = entries.find(([, v]) => !["string", "number", "boolean"].includes(typeof v));
-  if (bad) return toolResult(`${tool.name}: ${bad[0]} must be a string. Nothing was sent, so nothing was billed.`, true);
-  const query = new URLSearchParams(entries.map(([k, v]) => [k, String(v)])).toString();
+  if (entries.some(([, v]) => typeof v !== "string")) {
+    return toolResult(`${tool.name}: every argument must be a string. Nothing was sent, so nothing was billed.`, true);
+  }
+  const query = new URLSearchParams(entries).toString();
   const url = `${baseUrlOverride ?? `https://${tool.host}`}${tool.path}${query ? `?${query}` : ""}`;
   let res;
   let bodyText;
