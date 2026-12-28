@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "data-apis-mcp",
   "display_name": "Data APIs (RapidAPI)",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Seven public-data tools for AI assistants: full-page screenshots, EU tenders, US contractor licenses, domain rank, Sweden job ads, Wikipedia pageviews and trade balance, plus an AI check of whether a GitHub pull request fixes what it claims. Uses your own RapidAPI key.",
   "author": {
     "name": "dylanpulver",
