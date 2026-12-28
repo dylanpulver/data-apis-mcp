@@ -47,6 +47,15 @@ function extractErrorDetail(bodyText) {
   return bodyText.slice(0, 300);
 }
 
+function extractRunId(bodyText) {
+  try {
+    const id = JSON.parse(bodyText)?.runId;
+    return typeof id === "string" && /^[A-Za-z0-9]{17}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 function formatNetworkError(toolName, err, apiKey) {
   const name = err && typeof err.name === "string" ? err.name : "Error";
   const msg = err && typeof err.message === "string" ? err.message : String(err);
@@ -66,20 +75,27 @@ async function callTool(tool, args) {
     return toolResult("RAPIDAPI_KEY contains spaces, line breaks or other characters a key cannot have. Copy it again as one line.", true);
   }
 
-  const url = `${baseUrlOverride ?? `https://${tool.host}`}${tool.path}`;
+  // a GET tool sends its arguments as the query string; every other tool POSTs them as JSON
+  const get = tool.method === "GET";
+  const entries = get && args && typeof args === "object" && !Array.isArray(args) ? Object.entries(args) : [];
+  if (entries.some(([, v]) => typeof v !== "string")) {
+    return toolResult(`${tool.name}: every argument must be a string. Nothing was sent, so nothing was billed.`, true);
+  }
+  const query = new URLSearchParams(entries).toString();
+  const url = `${baseUrlOverride ?? `https://${tool.host}`}${tool.path}${query ? `?${query}` : ""}`;
   let res;
   let bodyText;
   try {
     res = await fetch(url, {
-      method: "POST",
+      method: get ? "GET" : "POST",
       headers: {
         "x-rapidapi-key": apiKey,
         "x-rapidapi-host": tool.host,
-        "content-type": "application/json",
+        ...(get ? {} : { "content-type": "application/json" }),
       },
-      body: JSON.stringify(args ?? {}),
+      body: get ? undefined : JSON.stringify(args ?? {}),
       redirect: "error",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(tool.timeoutMs ?? TIMEOUT_MS),
     });
     bodyText = await res.text();
   } catch (err) {
@@ -92,6 +108,8 @@ async function callTool(tool, args) {
   let text = detail
     ? `${tool.name} failed: HTTP ${res.status}. ${detail}`
     : `${tool.name} failed: HTTP ${res.status}.`;
+  const runId = tool.keepsRunId ? extractRunId(bodyText) : null;   // a run that may still finish keeps its id
+  if (runId) text += ` runId: ${runId}`;
   if (res.status === 401 || res.status === 403) {
     text += ` Check RAPIDAPI_KEY and that you are subscribed to this API: ${tool.rapidapi}`;
   } else if (res.status === 429) {

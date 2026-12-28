@@ -3,7 +3,7 @@
   "name": "data-apis-mcp",
   "display_name": "Data APIs (RapidAPI)",
   "version": "0.1.0",
-  "description": "Seven public-data tools for AI assistants: full-page screenshots, EU tenders, US contractor licenses, domain rank, Sweden job ads, Wikipedia pageviews and trade balance. Uses your own RapidAPI key.",
+  "description": "Seven public-data tools for AI assistants: full-page screenshots, EU tenders, US contractor licenses, domain rank, Sweden job ads, Wikipedia pageviews and trade balance, plus an AI check of whether a GitHub pull request fixes what it claims. Uses your own RapidAPI key.",
   "author": {
     "name": "dylanpulver",
     "url": "https://github.com/dylanpulver"
@@ -75,6 +75,14 @@
     {
       "name": "trade_balance",
       "description": "Get external balance on goods and services (current USD) by country."
+    },
+    {
+      "name": "pr_check",
+      "description": "An AI reviewer says whether a public GitHub pull request fixes what it claims: fixes, does_not_fix or unsure, with reasons."
+    },
+    {
+      "name": "pr_check_result",
+      "description": "Read a pull request review that pr_check started but did not finish (a 202, or an error that gave a runId), by its runId."
     }
   ],
   "compatibility": {

@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, copyFileSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SERVER_PATH = fileURLToPath(new URL("../server.mjs", import.meta.url));
@@ -44,7 +46,7 @@ async function startFakeServer(handler) {
   };
 }
 
-function spawnServer(t, extraEnv = {}) {
+function spawnServer(t, extraEnv = {}, serverPath = SERVER_PATH) {
   const env = { ...process.env };
   delete env.RAPIDAPI_KEY;
   delete env.DATA_APIS_MCP_BASE_URL;
@@ -53,7 +55,7 @@ function spawnServer(t, extraEnv = {}) {
     if (v === undefined) delete env[k];
   }
 
-  const child = spawn(process.execPath, [SERVER_PATH], {
+  const child = spawn(process.execPath, [serverPath], {
     env,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -179,12 +181,12 @@ test("1. initialize returns serverInfo and negotiates protocolVersion", async (t
   assert.deepEqual(pong.result, {});
 });
 
-test("2. tools/list returns exactly the 7 names in tools.json with inputSchema objects", async (t) => {
+test("2. tools/list returns exactly the 9 names in tools.json with inputSchema objects", async (t) => {
   const srv = spawnServer(t, { RAPIDAPI_KEY: TEST_KEY });
 
   const resp = await srv.request(1, "tools/list");
   assert.equal(resp.id, 1);
-  assert.equal(resp.result.tools.length, 7);
+  assert.equal(resp.result.tools.length, 9);
   assert.deepEqual(
     resp.result.tools.map((tool) => tool.name),
     TOOLS.map((tool) => tool.name),
@@ -216,7 +218,7 @@ test("3. tools/call works for every tool in tools.json", async (t) => {
 
   for (let i = 0; i < TOOLS.length; i++) {
     const tool = TOOLS[i];
-    const args = { sampleArg: tool.name, index: i };
+    const args = { sampleArg: tool.name, index: tool.method === "GET" ? String(i) : i };
     const resp = await srv.request(i + 1, "tools/call", {
       name: tool.name,
       arguments: args,
@@ -228,16 +230,18 @@ test("3. tools/call works for every tool in tools.json", async (t) => {
     assert.equal(resp.result.content.length, 1);
     assert.equal(resp.result.content[0].type, "text");
 
-    const expectedBody = JSON.stringify({ ok: true, path: tool.path, received: args });
+    const get = tool.method === "GET";
+    const url = get ? `${tool.path}?sampleArg=${tool.name}&index=${i}` : tool.path;
+    const expectedBody = JSON.stringify({ ok: true, path: url, received: get ? null : args });
     assert.equal(resp.result.content[0].text, expectedBody);
 
     const recorded = fake.requests[i];
-    assert.equal(recorded.method, "POST");
-    assert.equal(recorded.url, tool.path);
+    assert.equal(recorded.method, get ? "GET" : "POST");
+    assert.equal(recorded.url, url);
     assert.equal(recorded.headers["x-rapidapi-host"], tool.host);
     assert.equal(recorded.headers["x-rapidapi-key"], TEST_KEY);
-    assert.equal(recorded.headers["content-type"], "application/json");
-    assert.deepEqual(recorded.body, args);
+    assert.equal(recorded.headers["content-type"], get ? undefined : "application/json");
+    assert.deepEqual(recorded.body, get ? null : args);
   }
   assert.equal(fake.requests.length, TOOLS.length);
 });
@@ -491,4 +495,97 @@ test("a response message from the client gets no reply", async (t) => {
   const resp = await srv.request(2, "ping", {});
   assert.deepEqual(resp.result, {});
   assert.equal(resp.id, 2);
+});
+
+test("pr_check passes a 202 through as a result, and pr_check_result reads it with GET ?runId=", async (t) => {
+  const running = { status: "running", runId: "abcdefghijklmnopq", resultUrl: "/pr-check?runId=abcdefghijklmnopq", retryAfterSeconds: 30 };
+  const fake = await startFakeServer((req, res) => {
+    if (req.method === "POST") {
+      res.writeHead(202, { "content-type": "application/json" });
+      res.end(JSON.stringify(running));
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ count: 1, results: [{ verdict: "fixes" }], source: "s" }));
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
+
+  const pr = "https://github.com/OWNER/REPO/pull/1";
+  const started = await srv.request(1, "tools/call", { name: "pr_check", arguments: { pullRequest: pr } });
+  assert.ok(!started.result.isError);
+  assert.deepEqual(JSON.parse(started.result.content[0].text), running);
+  assert.equal(fake.requests[0].url, "/pr-check");
+  assert.deepEqual(fake.requests[0].body, { pullRequest: pr });
+
+  const done = await srv.request(2, "tools/call", { name: "pr_check_result", arguments: { runId: running.runId } });
+  assert.ok(!done.result.isError);
+  assert.equal(JSON.parse(done.result.content[0].text).results[0].verdict, "fixes");
+  assert.equal(fake.requests[1].method, "GET");
+  assert.equal(fake.requests[1].url, `/pr-check?runId=${running.runId}`);
+  assert.equal(fake.requests[1].rawBody, "");
+  assert.equal(fake.requests[1].headers["x-rapidapi-host"], "pull-request-fix-checker-for-github-ai-review.p.rapidapi.com");
+});
+
+test("a 502 that names a runId keeps it in the error text", async (t) => {
+  const fake = await startFakeServer((req, res) => {
+    res.writeHead(502, { "content-type": "application/json" });
+    res.end(JSON.stringify({ code: "result_unreadable", error: "Could not read the review.", runId: "abcdefghijklmnopq" }));
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
+  const resp = await srv.request(1, "tools/call", { name: "pr_check", arguments: { pullRequest: "https://github.com/O/R/pull/1" } });
+  assert.equal(resp.result.isError, true);
+  assert.ok(resp.result.content[0].text.includes("Could not read the review."));
+  assert.ok(resp.result.content[0].text.includes("runId: abcdefghijklmnopq"));
+});
+
+test("pr_check_result refuses a runId that is not a string, and other tools drop a runId from errors", async (t) => {
+  const fake = await startFakeServer((req, res) => {
+    res.writeHead(502, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "Capture failed", runId: "abcdefghijklmnopq" }));
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
+  const arr = await srv.request(1, "tools/call", { name: "pr_check_result", arguments: { runId: ["abcdefghijklmnopq"] } });
+  assert.equal(arr.result.isError, true);
+  assert.match(arr.result.content[0].text, /every argument must be a string/);
+  const obj = await srv.request(2, "tools/call", { name: "pr_check_result", arguments: { runId: { toString: null } } });
+  assert.equal(obj.result.isError, true);
+  const num = await srv.request(4, "tools/call", { name: "pr_check_result", arguments: { runId: 12345 } });
+  assert.equal(num.result.isError, true);
+  const named = await srv.request(5, "tools/call", { name: "pr_check_result", arguments: { [TEST_KEY]: null } });
+  assert.ok(!named.result.content[0].text.includes(TEST_KEY));
+  assert.equal(fake.requests.length, 0);
+  const other = await srv.request(3, "tools/call", { name: "screenshot_page", arguments: { url: "https://example.com" } });
+  assert.equal(other.result.isError, true);
+  assert.ok(!other.result.content[0].text.includes("runId"));
+});
+
+test("a tool's timeoutMs is the fetch timeout: shorter aborts, longer waits", async (t) => {
+  // run a copy of the server whose tools.json gives two tools 200 ms and 3 s; the fake answers after 600 ms
+  const dir = mkdtempSync(join(tmpdir(), "data-apis-mcp-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  copyFileSync(SERVER_PATH, join(dir, "server.mjs"));
+  copyFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), join(dir, "package.json"));
+  const quick = { ...TOOLS[0], name: "quick", timeoutMs: 200 };
+  const patient = { ...TOOLS[0], name: "patient", timeoutMs: 3000 };
+  writeFileSync(join(dir, "tools.json"), JSON.stringify([quick, patient]));
+  const fake = await startFakeServer((req, res) => {
+    setTimeout(() => { res.writeHead(200, { "content-type": "application/json" }); res.end("{\"ok\":true}"); }, 600);
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY }, join(dir, "server.mjs"));
+  const cut = await srv.request(1, "tools/call", { name: "quick", arguments: {} });
+  assert.equal(cut.result.isError, true);
+  assert.match(cut.result.content[0].text, /TimeoutError/);
+  const ok = await srv.request(2, "tools/call", { name: "patient", arguments: {} });
+  assert.ok(!ok.result.isError);
+  assert.equal(ok.result.content[0].text, "{\"ok\":true}");
+});
+
+test("pr_check waits longer than the other tools: a review can take about 140 seconds before its 202", () => {
+  const pr = TOOLS.find((x) => x.name === "pr_check");
+  assert.ok(pr.timeoutMs >= 160_000);
+  assert.ok(TOOLS.filter((x) => x.name !== "pr_check").every((x) => x.timeoutMs === undefined));
 });
