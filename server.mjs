@@ -47,23 +47,23 @@ function extractErrorDetail(bodyText) {
   return bodyText.slice(0, 300);
 }
 
-// Where the key shows in a reply, as sent or written with JSON escapes (\u0074, \/, even escaped twice), put [key] in its place.
-// The text is read one escape at a time, a few rounds deep; only the escapes and characters that make up the key are replaced,
-// so every other byte stays as sent and an escape is never cut in half.
-const READS = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+// Where the key shows in a reply, as sent or written with escapes (\u0074, \/, even escaped twice), put a mark in its place.
+// The text is read one escape at a time, a few rounds deep, \X read as X (a key has no control characters, so \t can be its t);
+// only the escapes and characters that make up the key are replaced, so every other byte stays as sent, no escape is cut in half,
+// and a JSON reply stays JSON.
 function readEscapes(s) {
   const parts = [];   // [start, end, what it reads as]
   for (let i = 0; i < s.length; ) {
     if (s[i] === "\\" && i + 1 < s.length) {
       const hex = s.slice(i + 2, i + 6);
       if (s[i + 1] === "u" && /^[0-9a-fA-F]{4}$/.test(hex)) { parts.push([i, i + 6, String.fromCharCode(parseInt(hex, 16))]); i += 6; }
-      else { parts.push([i, i + 2, READS[s[i + 1]] ?? s[i + 1]]); i += 2; }
+      else { parts.push([i, i + 2, s[i + 1]]); i += 2; }
     } else { parts.push([i, i + 1, s[i]]); i += 1; }
   }
   return parts;
 }
 
-function hideKey(text, key) {
+function hideOnce(text, key, mark, json) {
   const shown = new Uint8Array(text.length);   // 1 where a character of the sent text is part of the key
   const raw = readEscapes(text);
   let s = text, from = null, to = null;   // s: the text read so far; from/to: the sent range each character of s came from
@@ -80,12 +80,30 @@ function hideKey(text, key) {
   }
   if (!shown.includes(1)) return text;
   let out = "";
-  let inKey = false;
-  for (const [a, b] of raw) {   // a whole escape goes when any of it is the key, so none is left cut
-    if (shown.subarray(a, b).includes(1)) { if (!inKey) out += "[key]"; inKey = true; }
-    else { out += text.slice(a, b); inKey = false; }
+  let hiding = false, inString = false;
+  for (const [a, b] of raw) {   // a whole escape goes when any of it is the key
+    if (shown.subarray(a, b).includes(1)) {
+      if (!hiding) out += json && !inString ? `"${mark}"` : mark;   // a key outside a string, like {"id":123456}, becomes a string
+      hiding = true;
+    } else {
+      if (b - a === 1 && text[a] === '"') inString = !inString;
+      out += text.slice(a, b);
+      hiding = false;
+    }
   }
   return out;
+}
+
+function hideKey(text, key) {
+  const mark = ["[key]", "[hidden]", "*"].find((m) => !m.includes(key)) ?? "";
+  let json = false;
+  try { JSON.parse(text); json = true; } catch { /* a page, an image link, an error line */ }
+  for (let i = 0; i < 3; i++) {   // a mark beside what is left can spell the key again: hide until nothing changes
+    const out = hideOnce(text, key, mark, json);
+    if (out === text) return text;
+    text = out;
+  }
+  return hideOnce(text, key, mark, json) === text ? text : "(reply hidden: it holds the RAPIDAPI_KEY value)";
 }
 
 function extractRunId(bodyText) {
@@ -153,7 +171,7 @@ async function callTool(tool, args) {
     let only;
     try { only = JSON.parse(bodyText); } catch { /* not JSON: a page or an image link */ }
     failed = Boolean(only && typeof only === "object" && !Array.isArray(only) && only.error &&
-      Object.keys(only).every((k) => ["error", "message", "status", "code", "requestId", "request_id", "runId", "timestamp", "details"].includes(k)));   // an error sent as 200
+      Object.keys(only).every((k) => ["error", "message", "status", "code", "requestId", "request_id", "runId", "statusCode", "timestamp", "details"].includes(k)));   // an error sent as 200
     if (!failed) return toolResult(hide(bodyText));
   }
 

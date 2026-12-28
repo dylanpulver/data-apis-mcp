@@ -667,3 +667,28 @@ test("a 200 error that carries a runId is an error and keeps the runId", async (
   assert.equal(resp.result.isError, true);
   assert.equal(resp.result.content[0].text, "pr_check failed: Could not read the review. runId: abcdefghijklmnopq");
 });
+
+test("key hiding edge cases: \\t read as t, a key outside a string, a key the mark would spell, statusCode", async (t) => {
+  const cases = [
+    ["test-key-123", 200, `{"echo":"\\t\\u0065st-key-123"}`, `{"echo":"[key]"}`],
+    ["123456", 200, `{"echo":123456,"n":7}`, `{"echo":"[key]","n":7}`],
+    ["key", 200, `{"echo":"key"}`, `{"echo":"[hidden]"}`],
+  ];
+  for (const [key, status, body, want] of cases) {
+    const fake = await startFakeServer((req, res) => { res.writeHead(status, { "content-type": "application/json" }); res.end(body); });
+    t.after(() => fake.close());
+    const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: key });
+    const resp = await srv.request(1, "tools/call", { name: TOOLS[1].name, arguments: {} });
+    assert.equal(resp.result.content[0].text, want);
+    JSON.parse(resp.result.content[0].text);
+  }
+  const fake = await startFakeServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "Bad gateway", statusCode: 502, runId: "abcdefghijklmnopq" }));
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
+  const resp = await srv.request(1, "tools/call", { name: "pr_check", arguments: { pullRequest: "https://github.com/O/R/pull/1" } });
+  assert.equal(resp.result.isError, true);
+  assert.equal(resp.result.content[0].text, "pr_check failed: Bad gateway runId: abcdefghijklmnopq");
+});
