@@ -713,3 +713,20 @@ test("key hiding: odd keys are hidden or the reply is held back, never shown, an
     if (status === 200 && !text.startsWith("(reply held back")) JSON.parse(text);
   }
 });
+
+test("key hiding: a nested escape read as letters, a key the quoted mark spells, a key in the held-back message", async (t) => {
+  const cases = [
+    ["au0041z", `{"x":"a\\u005cu0041z"}`, `{"x":"[key]"}`],
+    ['"[key]"', `{"x":"[key]"}`],
+    [":", `{"x":":"}`],
+    ["ru", `{"x":"ru","ok":true}`, `{"x":"[key]","ok":"[key]"}`],
+  ];
+  for (const [key, body, want] of cases) {
+    const fake = await startFakeServer((req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(body); });
+    t.after(() => fake.close());
+    const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: key });
+    const text = (await srv.request(1, "tools/call", { name: TOOLS[1].name, arguments: {} })).result.content[0].text;
+    if (want) assert.equal(text, want);
+    assert.ok(!text.includes(key), text);
+  }
+});

@@ -49,11 +49,10 @@ function extractErrorDetail(bodyText) {
 
 // Where the key shows in a reply, as sent or written with escapes (\u0074, \/, even escaped twice), put a mark in its place.
 // The text is read one escape at a time, a few rounds deep; an escape that reads as a character no key holds (\t, \u1234) is read
-// as its letters (t, u1234), and the text is also read with every backslash dropped. Only whole escapes and characters that make up
-// the key are replaced, so every other byte stays as sent. When that cannot be done cleanly (the key still shows after, or a JSON
-// reply would stop being JSON) the whole reply is held back instead: a lost reply, never a shown key.
+// as its letters (t, u1234), and each reading is also read with every backslash dropped. Only whole escapes and characters that make up
+// the key are replaced (outside a string, the whole bare value), so every other byte stays as sent. When that cannot be done
+// cleanly (the key still shows after, or a JSON reply would stop being JSON) the whole reply is held back: a lost reply, never a shown key.
 const KEY_CHAR = /^[\x21-\x7e]$/;
-const WITHHELD = "(reply held back: it holds the RAPIDAPI_KEY value)";
 function readEscapes(s) {
   const parts = [];   // [start, end, what it reads as]
   let escapes = 0;
@@ -71,6 +70,7 @@ function readEscapes(s) {
   return { parts, escapes };
 }
 
+// null when the key does not show
 function hideOnce(text, key, mark, json) {
   const shown = new Uint8Array(text.length);   // 1 where a character of the sent text is part of the key
   const look = (s, from, to) => {   // from/to: the sent range each character of s came from (none: s is the sent text)
@@ -78,10 +78,18 @@ function hideOnce(text, key, mark, json) {
       shown.fill(1, from ? from[at] : at, to ? to[at + key.length - 1] : at + key.length);
     }
   };
+  const lookBare = (s, from, to) => {   // the same reading with every backslash dropped
+    if (!s.includes("\\")) return;
+    let bare = "";
+    const f = [], t = [];
+    for (let i = 0; i < s.length; i++) if (s[i] !== "\\") { bare += s[i]; f.push(from ? from[i] : i); t.push(to ? to[i] : i + 1); }
+    look(bare, f, t);
+  };
   const raw = readEscapes(text).parts;
   let s = text, from = null, to = null;
   for (let round = 0; round < 6; round++) {
     look(s, from, to);
+    lookBare(s, from, to);
     const { parts, escapes } = round === 0 ? { parts: raw, escapes: 1 } : readEscapes(s);
     if (!escapes) break;
     let next = "";
@@ -92,13 +100,7 @@ function hideOnce(text, key, mark, json) {
     if (next === s) break;
     s = next; from = f; to = t;
   }
-  if (text.includes("\\")) {   // every backslash dropped
-    let bare = "";
-    const at = [];
-    for (let i = 0; i < text.length; i++) if (text[i] !== "\\") { bare += text[i]; at.push(i); }
-    look(bare, at, at.map((i) => i + 1));
-  }
-  if (!shown.includes(1)) return text;
+  if (!shown.includes(1)) return null;
   const hit = raw.map(([a, b]) => shown.subarray(a, b).includes(1));   // a whole escape goes when any of it is the key
   const inString = [];
   let q = false;
@@ -121,15 +123,16 @@ function hideOnce(text, key, mark, json) {
 
 const parses = (s) => { try { JSON.parse(s); return true; } catch { return false; } };
 function hideKey(text, key) {
-  const mark = ["[key]", "[hidden]", "*"].find((m) => !m.includes(key)) ?? "";
+  const mark = ["[key]", "[hidden]", "*"].find((m) => !`"${m}"`.includes(key)) ?? "";
+  const withheld = ["(reply held back: it holds the RAPIDAPI_KEY value)", "(reply held back)"].find((m) => !m.includes(key)) ?? "";
   const json = parses(text);
   let out = text;
-  for (let i = 0; i < 3; i++) {   // a mark beside what is left can spell the key again: hide until nothing changes
+  for (let i = 0; i < 3; i++) {   // a mark beside what is left can spell the key again: hide until a pass finds nothing
     const next = hideOnce(out, key, mark, json);
-    if (next === out) return out === text || !json || parses(out) ? out : WITHHELD;
+    if (next === null) return !json || parses(out) ? out : withheld;
     out = next;
   }
-  return WITHHELD;
+  return withheld;
 }
 
 function extractRunId(bodyText) {
