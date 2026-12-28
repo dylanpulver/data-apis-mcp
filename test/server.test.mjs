@@ -540,6 +540,24 @@ test("a 502 that names a runId keeps it in the error text", async (t) => {
   assert.ok(resp.result.content[0].text.includes("runId: abcdefghijklmnopq"));
 });
 
+test("pr_check_result refuses a runId that is not a string, and other tools drop a runId from errors", async (t) => {
+  const fake = await startFakeServer((req, res) => {
+    res.writeHead(502, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "Capture failed", runId: "abcdefghijklmnopq" }));
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
+  const arr = await srv.request(1, "tools/call", { name: "pr_check_result", arguments: { runId: ["abcdefghijklmnopq"] } });
+  assert.equal(arr.result.isError, true);
+  assert.match(arr.result.content[0].text, /runId must be a string/);
+  const obj = await srv.request(2, "tools/call", { name: "pr_check_result", arguments: { runId: { toString: null } } });
+  assert.equal(obj.result.isError, true);
+  assert.equal(fake.requests.length, 0);
+  const other = await srv.request(3, "tools/call", { name: "screenshot_page", arguments: { url: "https://example.com" } });
+  assert.equal(other.result.isError, true);
+  assert.ok(!other.result.content[0].text.includes("runId"));
+});
+
 test("a tool's timeoutMs is the fetch timeout: shorter aborts, longer waits", async (t) => {
   // run a copy of the server whose tools.json gives two tools 200 ms and 3 s; the fake answers after 600 ms
   const dir = mkdtempSync(join(tmpdir(), "data-apis-mcp-"));

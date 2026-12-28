@@ -77,7 +77,10 @@ async function callTool(tool, args) {
 
   // a GET tool sends its arguments as the query string; every other tool POSTs them as JSON
   const get = tool.method === "GET";
-  const query = get ? new URLSearchParams(Object.entries(args ?? {}).map(([k, v]) => [k, String(v)])).toString() : "";
+  const entries = get && args && typeof args === "object" && !Array.isArray(args) ? Object.entries(args) : [];
+  const bad = entries.find(([, v]) => !["string", "number", "boolean"].includes(typeof v));
+  if (bad) return toolResult(`${tool.name}: ${bad[0]} must be a string. Nothing was sent, so nothing was billed.`, true);
+  const query = new URLSearchParams(entries.map(([k, v]) => [k, String(v)])).toString();
   const url = `${baseUrlOverride ?? `https://${tool.host}`}${tool.path}${query ? `?${query}` : ""}`;
   let res;
   let bodyText;
@@ -104,7 +107,7 @@ async function callTool(tool, args) {
   let text = detail
     ? `${tool.name} failed: HTTP ${res.status}. ${detail}`
     : `${tool.name} failed: HTTP ${res.status}.`;
-  const runId = extractRunId(bodyText);   // an error that names a run that may still finish keeps its id
+  const runId = tool.keepsRunId ? extractRunId(bodyText) : null;   // a run that may still finish keeps its id
   if (runId) text += ` runId: ${runId}`;
   if (res.status === 401 || res.status === 403) {
     text += ` Check RAPIDAPI_KEY and that you are subscribed to this API: ${tool.rapidapi}`;

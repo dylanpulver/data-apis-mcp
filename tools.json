@@ -414,7 +414,8 @@
           "description": "One public GitHub pull request URL starting with https://, up to 300 characters, like https://github.com/OWNER/REPO/pull/123."
         }
       }
-    }
+    },
+    "keepsRunId": true
   },
   {
     "name": "pr_check_result",
@@ -423,7 +424,7 @@
     "path": "/pr-check",
     "method": "GET",
     "rapidapi": "https://rapidapi.com/dylanryanpulver/api/pull-request-fix-checker-for-github-ai-review",
-    "description": "Read a pull request review that `pr_check` answered with 202 and `status: running`. Pass its `runId`. It answers 202 again while the review runs (wait about 30 seconds and call again), 200 with the review when it is done, 404 for a well-formed but unknown runId, or one of the errors listed on `pr_check`.",
+    "description": "Read a pull request review that `pr_check` started but did not finish: pass the `runId` from its 202 answer (`status: running`), or from an error that gave one. It answers 202 again while the review runs (wait about 30 seconds and call again), 200 with the review when it is done, 404 for a well-formed but unknown runId, or one of the errors listed on `pr_check`.",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,
@@ -435,9 +436,10 @@
           "type": "string",
           "maxLength": 17,
           "pattern": "^[A-Za-z0-9]{17}$",
-          "description": "The runId from the 202 answer."
+          "description": "The runId from pr_check's 202 answer or error."
         }
       }
-    }
+    },
+    "keepsRunId": true
   }
 ]

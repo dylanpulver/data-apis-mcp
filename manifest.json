@@ -82,7 +82,7 @@
     },
     {
       "name": "pr_check_result",
-      "description": "Read a pull request review that pr_check answered with 202 (still running), by its runId."
+      "description": "Read a pull request review that pr_check started but did not finish (a 202, or an error that gave a runId), by its runId."
     }
   ],
   "compatibility": {
