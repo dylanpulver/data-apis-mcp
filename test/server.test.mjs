@@ -179,12 +179,12 @@ test("1. initialize returns serverInfo and negotiates protocolVersion", async (t
   assert.deepEqual(pong.result, {});
 });
 
-test("2. tools/list returns exactly the 7 names in tools.json with inputSchema objects", async (t) => {
+test("2. tools/list returns exactly the 9 names in tools.json with inputSchema objects", async (t) => {
   const srv = spawnServer(t, { RAPIDAPI_KEY: TEST_KEY });
 
   const resp = await srv.request(1, "tools/list");
   assert.equal(resp.id, 1);
-  assert.equal(resp.result.tools.length, 7);
+  assert.equal(resp.result.tools.length, 9);
   assert.deepEqual(
     resp.result.tools.map((tool) => tool.name),
     TOOLS.map((tool) => tool.name),
@@ -228,16 +228,18 @@ test("3. tools/call works for every tool in tools.json", async (t) => {
     assert.equal(resp.result.content.length, 1);
     assert.equal(resp.result.content[0].type, "text");
 
-    const expectedBody = JSON.stringify({ ok: true, path: tool.path, received: args });
+    const get = tool.method === "GET";
+    const url = get ? `${tool.path}?sampleArg=${tool.name}&index=${i}` : tool.path;
+    const expectedBody = JSON.stringify({ ok: true, path: url, received: get ? null : args });
     assert.equal(resp.result.content[0].text, expectedBody);
 
     const recorded = fake.requests[i];
-    assert.equal(recorded.method, "POST");
-    assert.equal(recorded.url, tool.path);
+    assert.equal(recorded.method, get ? "GET" : "POST");
+    assert.equal(recorded.url, url);
     assert.equal(recorded.headers["x-rapidapi-host"], tool.host);
     assert.equal(recorded.headers["x-rapidapi-key"], TEST_KEY);
-    assert.equal(recorded.headers["content-type"], "application/json");
-    assert.deepEqual(recorded.body, args);
+    assert.equal(recorded.headers["content-type"], get ? undefined : "application/json");
+    assert.deepEqual(recorded.body, get ? null : args);
   }
   assert.equal(fake.requests.length, TOOLS.length);
 });
@@ -491,4 +493,40 @@ test("a response message from the client gets no reply", async (t) => {
   const resp = await srv.request(2, "ping", {});
   assert.deepEqual(resp.result, {});
   assert.equal(resp.id, 2);
+});
+
+test("pr_check passes a 202 through as a result, and pr_check_result reads it with GET ?runId=", async (t) => {
+  const running = { status: "running", runId: "abcdefghijklmnopq", resultUrl: "/pr-check?runId=abcdefghijklmnopq", retryAfterSeconds: 30 };
+  const fake = await startFakeServer((req, res) => {
+    if (req.method === "POST") {
+      res.writeHead(202, { "content-type": "application/json" });
+      res.end(JSON.stringify(running));
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ count: 1, results: [{ verdict: "fixes" }], source: "s" }));
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
+
+  const pr = "https://github.com/OWNER/REPO/pull/1";
+  const started = await srv.request(1, "tools/call", { name: "pr_check", arguments: { pullRequest: pr } });
+  assert.ok(!started.result.isError);
+  assert.deepEqual(JSON.parse(started.result.content[0].text), running);
+  assert.equal(fake.requests[0].url, "/pr-check");
+  assert.deepEqual(fake.requests[0].body, { pullRequest: pr });
+
+  const done = await srv.request(2, "tools/call", { name: "pr_check_result", arguments: { runId: running.runId } });
+  assert.ok(!done.result.isError);
+  assert.equal(JSON.parse(done.result.content[0].text).results[0].verdict, "fixes");
+  assert.equal(fake.requests[1].method, "GET");
+  assert.equal(fake.requests[1].url, `/pr-check?runId=${running.runId}`);
+  assert.equal(fake.requests[1].rawBody, "");
+  assert.equal(fake.requests[1].headers["x-rapidapi-host"], "pull-request-fix-checker-for-github-ai-review.p.rapidapi.com");
+});
+
+test("pr_check waits longer than the other tools: a review can take about 140 seconds before its 202", () => {
+  const pr = TOOLS.find((x) => x.name === "pr_check");
+  assert.ok(pr.timeoutMs >= 160_000);
+  assert.ok(TOOLS.filter((x) => x.name !== "pr_check").every((x) => x.timeoutMs === undefined));
 });

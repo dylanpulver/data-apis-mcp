@@ -66,20 +66,23 @@ async function callTool(tool, args) {
     return toolResult("RAPIDAPI_KEY contains spaces, line breaks or other characters a key cannot have. Copy it again as one line.", true);
   }
 
-  const url = `${baseUrlOverride ?? `https://${tool.host}`}${tool.path}`;
+  // a GET tool sends its arguments as the query string; every other tool POSTs them as JSON
+  const get = tool.method === "GET";
+  const query = get ? new URLSearchParams(Object.entries(args ?? {}).map(([k, v]) => [k, String(v)])).toString() : "";
+  const url = `${baseUrlOverride ?? `https://${tool.host}`}${tool.path}${query ? `?${query}` : ""}`;
   let res;
   let bodyText;
   try {
     res = await fetch(url, {
-      method: "POST",
+      method: get ? "GET" : "POST",
       headers: {
         "x-rapidapi-key": apiKey,
         "x-rapidapi-host": tool.host,
-        "content-type": "application/json",
+        ...(get ? {} : { "content-type": "application/json" }),
       },
-      body: JSON.stringify(args ?? {}),
+      body: get ? undefined : JSON.stringify(args ?? {}),
       redirect: "error",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(tool.timeoutMs ?? TIMEOUT_MS),
     });
     bodyText = await res.text();
   } catch (err) {
