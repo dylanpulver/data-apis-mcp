@@ -48,15 +48,17 @@ function extractErrorDetail(bodyText) {
 }
 
 // Where the key shows in a reply, as sent or written with escapes (\u0074, \/, even escaped twice), put a mark in its place.
-// The text is read one escape at a time, a few rounds deep, \X read as X (a key has no control characters, so \t can be its t);
-// only the escapes and characters that make up the key are replaced, so every other byte stays as sent, no escape is cut in half,
-// and a JSON reply stays JSON.
+// The text is read one escape at a time, a few rounds deep. A key is printable ASCII (callTool checks), so an escape that reads as
+// anything else (\t, \u1234) cannot be part of it: it is read as its own letters (t, u1234) instead. Only the escapes and characters
+// that make up the key are replaced, so every other byte stays as sent, no escape is cut in half, and a JSON reply stays JSON.
+const KEY_CHAR = /^[\x21-\x7e]$/;
 function readEscapes(s) {
   const parts = [];   // [start, end, what it reads as]
   for (let i = 0; i < s.length; ) {
     if (s[i] === "\\" && i + 1 < s.length) {
       const hex = s.slice(i + 2, i + 6);
-      if (s[i + 1] === "u" && /^[0-9a-fA-F]{4}$/.test(hex)) { parts.push([i, i + 6, String.fromCharCode(parseInt(hex, 16))]); i += 6; }
+      const ch = s[i + 1] === "u" && /^[0-9a-fA-F]{4}$/.test(hex) ? String.fromCharCode(parseInt(hex, 16)) : null;
+      if (ch && KEY_CHAR.test(ch)) { parts.push([i, i + 6, ch]); i += 6; }
       else { parts.push([i, i + 2, s[i + 1]]); i += 2; }
     } else { parts.push([i, i + 1, s[i]]); i += 1; }
   }
@@ -79,17 +81,22 @@ function hideOnce(text, key, mark, json) {
     s = next; from = f; to = t;
   }
   if (!shown.includes(1)) return text;
-  let out = "";
-  let hiding = false, inString = false;
-  for (const [a, b] of raw) {   // a whole escape goes when any of it is the key
-    if (shown.subarray(a, b).includes(1)) {
-      if (!hiding) out += json && !inString ? `"${mark}"` : mark;   // a key outside a string, like {"id":123456}, becomes a string
-      hiding = true;
-    } else {
-      if (b - a === 1 && text[a] === '"') inString = !inString;
-      out += text.slice(a, b);
-      hiding = false;
+  const hit = raw.map(([a, b]) => shown.subarray(a, b).includes(1));   // a whole escape goes when any of it is the key
+  const inString = [];
+  let q = false;
+  for (const [a, b] of raw) { inString.push(q); if (b - a === 1 && text[a] === '"') q = !q; }
+  if (json) {   // outside a string a key sits in a number or a word, like {"n":91234567}: the whole of it goes, and the mark is quoted
+    const bare = (i) => !inString[i] && !/^[\s,:{}[\]"]$/.test(text[raw[i][0]]);
+    for (let i = 0; i < raw.length; i++) {
+      if (!hit[i] || inString[i]) continue;
+      for (let j = i - 1; j >= 0 && bare(j) && !hit[j]; j--) hit[j] = true;
+      for (let j = i + 1; j < raw.length && bare(j) && !hit[j]; j++) hit[j] = true;
     }
+  }
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    if (!hit[i]) out += text.slice(raw[i][0], raw[i][1]);
+    else if (i === 0 || !hit[i - 1]) out += json && !inString[i] ? `"${mark}"` : mark;
   }
   return out;
 }
@@ -170,8 +177,9 @@ async function callTool(tool, args) {
   if (res.ok) {
     let only;
     try { only = JSON.parse(bodyText); } catch { /* not JSON: a page or an image link */ }
+    // an error sent as 200: a truthy error and nothing beside it that holds data
     failed = Boolean(only && typeof only === "object" && !Array.isArray(only) && only.error &&
-      Object.keys(only).every((k) => ["error", "message", "status", "code", "requestId", "request_id", "runId", "statusCode", "timestamp", "details"].includes(k)));   // an error sent as 200
+      Object.entries(only).every(([k, v]) => k === "error" || k === "details" || v === null || typeof v !== "object"));
     if (!failed) return toolResult(hide(bodyText));
   }
 

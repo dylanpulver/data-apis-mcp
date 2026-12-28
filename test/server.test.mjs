@@ -673,6 +673,8 @@ test("key hiding edge cases: \\t read as t, a key outside a string, a key the ma
     ["test-key-123", 200, `{"echo":"\\t\\u0065st-key-123"}`, `{"echo":"[key]"}`],
     ["123456", 200, `{"echo":123456,"n":7}`, `{"echo":"[key]","n":7}`],
     ["key", 200, `{"echo":"key"}`, `{"echo":"[hidden]"}`],
+    ["abcu1234xyz", 200, `{"echo":"abc\\u1234xyz"}`, `{"echo":"[key]"}`],
+    ["123456", 200, `{"n":91234567,"m":[1,2]}`, `{"n":"[key]","m":[1,2]}`],
   ];
   for (const [key, status, body, want] of cases) {
     const fake = await startFakeServer((req, res) => { res.writeHead(status, { "content-type": "application/json" }); res.end(body); });
@@ -684,7 +686,7 @@ test("key hiding edge cases: \\t read as t, a key outside a string, a key the ma
   }
   const fake = await startFakeServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ error: "Bad gateway", statusCode: 502, runId: "abcdefghijklmnopq" }));
+    res.end(JSON.stringify({ error: "Bad gateway", statusCode: 502, retryAfterSeconds: 30, runId: "abcdefghijklmnopq" }));
   });
   t.after(() => fake.close());
   const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
