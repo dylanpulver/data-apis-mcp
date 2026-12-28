@@ -694,3 +694,22 @@ test("key hiding edge cases: \\t read as t, a key outside a string, a key the ma
   assert.equal(resp.result.isError, true);
   assert.equal(resp.result.content[0].text, "pr_check failed: Bad gateway runId: abcdefghijklmnopq");
 });
+
+test("key hiding: odd keys are hidden or the reply is held back, never shown, and JSON stays JSON", async (t) => {
+  const cases = [
+    ["au0041z", 200, `{"x":"a\\u0041z"}`, `{"x":"[key]"}`],
+    ["000a", 200, `{"x":"000a","y":"\\u000a"}`, `{"x":"[key]","y":"[key]"}`],
+    ['a"', 200, `{"x":"a\\"","y":"a"}`],
+    ["x[", 200, `{"x":"xxxxx[","ok":7}`],
+    ["RAPIDAPI_KEY", 401, `{"error":"RAPIDAPI_KEY"}`],
+  ];
+  for (const [key, status, body, want] of cases) {
+    const fake = await startFakeServer((req, res) => { res.writeHead(status, { "content-type": "application/json" }); res.end(body); });
+    t.after(() => fake.close());
+    const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: key });
+    const text = (await srv.request(1, "tools/call", { name: TOOLS[1].name, arguments: {} })).result.content[0].text;
+    if (want) assert.equal(text, want);
+    assert.ok(!text.includes(key) && !text.replaceAll("\\", "").includes(key), text);
+    if (status === 200 && !text.startsWith("(reply held back")) JSON.parse(text);
+  }
+});
