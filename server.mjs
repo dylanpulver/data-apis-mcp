@@ -47,6 +47,47 @@ function extractErrorDetail(bodyText) {
   return bodyText.slice(0, 300);
 }
 
+// Where the key shows in a reply, as sent or written with JSON escapes (\u0074, \/, even escaped twice), put [key] in its place.
+// The text is read one escape at a time, a few rounds deep; only the escapes and characters that make up the key are replaced,
+// so every other byte stays as sent and an escape is never cut in half.
+const READS = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+function readEscapes(s) {
+  const parts = [];   // [start, end, what it reads as]
+  for (let i = 0; i < s.length; ) {
+    if (s[i] === "\\" && i + 1 < s.length) {
+      const hex = s.slice(i + 2, i + 6);
+      if (s[i + 1] === "u" && /^[0-9a-fA-F]{4}$/.test(hex)) { parts.push([i, i + 6, String.fromCharCode(parseInt(hex, 16))]); i += 6; }
+      else { parts.push([i, i + 2, READS[s[i + 1]] ?? s[i + 1]]); i += 2; }
+    } else { parts.push([i, i + 1, s[i]]); i += 1; }
+  }
+  return parts;
+}
+
+function hideKey(text, key) {
+  const shown = new Uint8Array(text.length);   // 1 where a character of the sent text is part of the key
+  const raw = readEscapes(text);
+  let s = text, from = null, to = null;   // s: the text read so far; from/to: the sent range each character of s came from
+  for (let round = 0; round < 6; round++) {
+    for (let at = s.indexOf(key); at !== -1; at = s.indexOf(key, at + 1)) {
+      shown.fill(1, from ? from[at] : at, to ? to[at + key.length - 1] : at + key.length);
+    }
+    const parts = round === 0 ? raw : readEscapes(s);
+    if (parts.length === s.length) break;   // no escapes left to read
+    let next = "";
+    const f = [], t = [];
+    for (const [a, b, r] of parts) { next += r; f.push(from ? from[a] : a); t.push(to ? to[b - 1] : b); }
+    s = next; from = f; to = t;
+  }
+  if (!shown.includes(1)) return text;
+  let out = "";
+  let inKey = false;
+  for (const [a, b] of raw) {   // a whole escape goes when any of it is the key, so none is left cut
+    if (shown.subarray(a, b).includes(1)) { if (!inKey) out += "[key]"; inKey = true; }
+    else { out += text.slice(a, b); inKey = false; }
+  }
+  return out;
+}
+
 function extractRunId(bodyText) {
   try {
     const id = JSON.parse(bodyText)?.runId;
@@ -106,30 +147,22 @@ async function callTool(tool, args) {
     return toolResult(formatNetworkError(tool.name, err, apiKey), true);
   }
 
-  const mask = (s) => s.split(apiKey).join("[key]");
-  // an upstream that echoes the key never shows it to the model, even written as JSON escapes (\u0061...):
-  // read the \u escapes once (linear, no parse); only if that shows the key is the read copy sent, masked
-  const escKey = JSON.stringify(apiKey).slice(1, -1);
-  const hide = (s) => {
-    const read = s.replace(/\\(u[0-9a-fA-F]{4}|[\s\S])/g, (m, e) =>   // one escape at a time, so \\ is never read as the start of another
-      e[0] === "u" && e.length === 5 ? JSON.stringify(String.fromCharCode(parseInt(e.slice(1), 16))).slice(1, -1) : e === "/" ? "/" : m);
-    const shows = read.includes(apiKey) || read.includes(escKey);
-    return mask(shows ? read.split(escKey).join("[key]") : s);
-  };
+  const hide = (s) => hideKey(s, apiKey);
+  let failed = !res.ok;
   if (res.ok) {
     let only;
     try { only = JSON.parse(bodyText); } catch { /* not JSON: a page or an image link */ }
-    const failed = only && typeof only === "object" && !Array.isArray(only) && only.error &&
-      Object.keys(only).every((k) => ["error", "message", "status", "code", "requestId", "request_id", "timestamp", "details"].includes(k));   // an error sent as 200
-    return failed ? toolResult(`${tool.name} failed: ${mask(extractErrorDetail(hide(bodyText)))}`, true) : toolResult(hide(bodyText));
+    failed = Boolean(only && typeof only === "object" && !Array.isArray(only) && only.error &&
+      Object.keys(only).every((k) => ["error", "message", "status", "code", "requestId", "request_id", "runId", "timestamp", "details"].includes(k)));   // an error sent as 200
+    if (!failed) return toolResult(hide(bodyText));
   }
 
-  const detail = mask(extractErrorDetail(hide(bodyText)));   // hide first: a cut could leave part of the key
+  const detail = hide(extractErrorDetail(hide(bodyText)));   // hide before the cut, and again after the JSON is read
   let text = detail
-    ? `${tool.name} failed: HTTP ${res.status}. ${detail}`
+    ? `${tool.name} failed: ${res.ok ? "" : `HTTP ${res.status}. `}${detail}`
     : `${tool.name} failed: HTTP ${res.status}.`;
   const runId = tool.keepsRunId ? extractRunId(bodyText) : null;   // a run that may still finish keeps its id
-  if (runId) text += mask(` runId: ${runId}`);
+  if (runId) text += hide(` runId: ${runId}`);
   if (res.status === 401 || res.status === 403) {
     text += ` Check RAPIDAPI_KEY and that you are subscribed to this API: ${tool.rapidapi}`;
   } else if (res.status === 429) {

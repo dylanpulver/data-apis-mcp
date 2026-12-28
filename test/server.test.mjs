@@ -627,3 +627,43 @@ test("an escaped key in a repeated field is hidden, and other values stay as sen
   assert.ok(!text.includes(esc) && !text.includes(TEST_KEY));
   assert.ok(text.includes("9007199254740993"));
 });
+
+test("key hiding: an escape read twice is hidden, other escapes stay as sent, the JSON stays valid", async (t) => {
+  const hex = TEST_KEY.charCodeAt(0).toString(16).padStart(4, "0");
+  const bodies = [
+    [200, `{"echo":"${TEST_KEY}","note":"\\${TEST_KEY}","other":"\\u0041\\/B"}`],
+    [200, `{"error":"bad \\\\u${hex}${TEST_KEY.slice(1)}"}`],
+    [400, `{"message":"bad \\\\u${hex}${TEST_KEY.slice(1)}"}`],
+  ];
+  let n = 0;
+  const fake = await startFakeServer((req, res) => {
+    const [status, body] = bodies[n++];
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(body);
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
+  const call = async (id) => (await srv.request(id, "tools/call", { name: TOOLS[1].name, arguments: {} })).result;
+
+  const ok = await call(1);
+  assert.equal(ok.content[0].text, `{"echo":"[key]","note":"[key]","other":"\\u0041\\/B"}`);
+  JSON.parse(ok.content[0].text);
+  for (const id of [2, 3]) {
+    const r = await call(id);
+    assert.equal(r.isError, true);
+    assert.ok(!r.content[0].text.includes(TEST_KEY.slice(1)), r.content[0].text);
+    assert.ok(r.content[0].text.endsWith("bad [key]"), r.content[0].text);
+  }
+});
+
+test("a 200 error that carries a runId is an error and keeps the runId", async (t) => {
+  const fake = await startFakeServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "Could not read the review.", code: "result_unreadable", runId: "abcdefghijklmnopq" }));
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
+  const resp = await srv.request(1, "tools/call", { name: "pr_check", arguments: { pullRequest: "https://github.com/O/R/pull/1" } });
+  assert.equal(resp.result.isError, true);
+  assert.equal(resp.result.content[0].text, "pr_check failed: Could not read the review. runId: abcdefghijklmnopq");
+});
