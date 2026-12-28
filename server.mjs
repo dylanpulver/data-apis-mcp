@@ -70,7 +70,8 @@ function readEscapes(s) {
   return { parts, escapes };
 }
 
-// null when the key does not show
+const HOLD = Symbol("hold back");
+// null when the key does not show, HOLD when it cannot be masked and keep the JSON
 function hideOnce(text, key, mark, json) {
   const shown = new Uint8Array(text.length);   // 1 where a character of the sent text is part of the key
   const look = (s, from, to) => {   // from/to: the sent range each character of s came from (none: s is the sent text)
@@ -109,6 +110,7 @@ function hideOnce(text, key, mark, json) {
     const bare = (i) => !inString[i] && !/^[\s,:{}[\]"]$/.test(text[raw[i][0]]);
     for (let i = 0; i < raw.length; i++) {
       if (!hit[i] || inString[i]) continue;
+      if (!bare(i)) return HOLD;   // the key takes in a comma, a colon, a bracket or a quote
       for (let j = i - 1; j >= 0 && bare(j) && !hit[j]; j--) hit[j] = true;
       for (let j = i + 1; j < raw.length && bare(j) && !hit[j]; j++) hit[j] = true;
     }
@@ -123,14 +125,13 @@ function hideOnce(text, key, mark, json) {
 
 const parses = (s) => { try { JSON.parse(s); return true; } catch { return false; } };
 function hideKey(text, key) {
-  const mark = ["[key]", "[hidden]", "*"].find((m) => !`"${m}"`.includes(key)) ?? "";
-  const withheld = ["(reply held back: it holds the RAPIDAPI_KEY value)", "(reply held back)"].find((m) => !m.includes(key)) ?? "";
   const json = parses(text);
-  let out = text;
-  for (let i = 0; i < 3; i++) {   // a mark beside what is left can spell the key again: hide until a pass finds nothing
-    const next = hideOnce(out, key, mark, json);
-    if (next === null) return !json || parses(out) ? out : withheld;
-    out = next;
+  const withheld = ["(reply held back: it holds the RAPIDAPI_KEY value)", "(reply held back)"].find((m) => !m.includes(key)) ?? "";
+  for (const mark of ["[key]", "[hidden]", "*", "#", "~", "|"]) {   // a mark beside what is left can spell the key again: then try the next
+    const out = hideOnce(text, key, mark, json);
+    if (out === null) return text;
+    if (out === HOLD) return withheld;
+    if (hideOnce(out, key, mark, json) === null && (!json || parses(out))) return out;
   }
   return withheld;
 }
