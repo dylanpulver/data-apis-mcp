@@ -65,7 +65,11 @@ function readEscapes(s, letters) {
         const ch = String.fromCharCode(parseInt(hex, 16));
         parts.push([i, i + 6, letters && !KEY_CHAR.test(ch) ? `u${hex}` : ch]);
         i += 6;
-      } else { parts.push([i, i + 2, (!letters && JSON_READS[s[i + 1]]) || s[i + 1]]); i += 2; }
+      } else {
+        const next = String.fromCodePoint(s.codePointAt(i + 1));   // a whole character, never half an emoji
+        parts.push([i, i + 1 + next.length, (!letters && JSON_READS[next]) || next]);
+        i += 1 + next.length;
+      }
     } else { parts.push([i, i + 1, s[i]]); i += 1; }
   }
   return { parts, escapes };
