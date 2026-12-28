@@ -47,6 +47,15 @@ function extractErrorDetail(bodyText) {
   return bodyText.slice(0, 300);
 }
 
+function extractRunId(bodyText) {
+  try {
+    const id = JSON.parse(bodyText)?.runId;
+    return typeof id === "string" && /^[A-Za-z0-9]{17}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 function formatNetworkError(toolName, err, apiKey) {
   const name = err && typeof err.name === "string" ? err.name : "Error";
   const msg = err && typeof err.message === "string" ? err.message : String(err);
@@ -95,6 +104,8 @@ async function callTool(tool, args) {
   let text = detail
     ? `${tool.name} failed: HTTP ${res.status}. ${detail}`
     : `${tool.name} failed: HTTP ${res.status}.`;
+  const runId = extractRunId(bodyText);   // an error that names a run that may still finish keeps its id
+  if (runId) text += ` runId: ${runId}`;
   if (res.status === 401 || res.status === 403) {
     text += ` Check RAPIDAPI_KEY and that you are subscribed to this API: ${tool.rapidapi}`;
   } else if (res.status === 429) {

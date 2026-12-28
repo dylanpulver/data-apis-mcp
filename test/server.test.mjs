@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, copyFileSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SERVER_PATH = fileURLToPath(new URL("../server.mjs", import.meta.url));
@@ -44,7 +46,7 @@ async function startFakeServer(handler) {
   };
 }
 
-function spawnServer(t, extraEnv = {}) {
+function spawnServer(t, extraEnv = {}, serverPath = SERVER_PATH) {
   const env = { ...process.env };
   delete env.RAPIDAPI_KEY;
   delete env.DATA_APIS_MCP_BASE_URL;
@@ -53,7 +55,7 @@ function spawnServer(t, extraEnv = {}) {
     if (v === undefined) delete env[k];
   }
 
-  const child = spawn(process.execPath, [SERVER_PATH], {
+  const child = spawn(process.execPath, [serverPath], {
     env,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -523,6 +525,41 @@ test("pr_check passes a 202 through as a result, and pr_check_result reads it wi
   assert.equal(fake.requests[1].url, `/pr-check?runId=${running.runId}`);
   assert.equal(fake.requests[1].rawBody, "");
   assert.equal(fake.requests[1].headers["x-rapidapi-host"], "pull-request-fix-checker-for-github-ai-review.p.rapidapi.com");
+});
+
+test("a 502 that names a runId keeps it in the error text", async (t) => {
+  const fake = await startFakeServer((req, res) => {
+    res.writeHead(502, { "content-type": "application/json" });
+    res.end(JSON.stringify({ code: "result_unreadable", error: "Could not read the review.", runId: "abcdefghijklmnopq" }));
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
+  const resp = await srv.request(1, "tools/call", { name: "pr_check", arguments: { pullRequest: "https://github.com/O/R/pull/1" } });
+  assert.equal(resp.result.isError, true);
+  assert.ok(resp.result.content[0].text.includes("Could not read the review."));
+  assert.ok(resp.result.content[0].text.includes("runId: abcdefghijklmnopq"));
+});
+
+test("a tool's timeoutMs is the fetch timeout: shorter aborts, longer waits", async (t) => {
+  // run a copy of the server whose tools.json gives two tools 200 ms and 3 s; the fake answers after 600 ms
+  const dir = mkdtempSync(join(tmpdir(), "data-apis-mcp-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  copyFileSync(SERVER_PATH, join(dir, "server.mjs"));
+  copyFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), join(dir, "package.json"));
+  const quick = { ...TOOLS[0], name: "quick", timeoutMs: 200 };
+  const patient = { ...TOOLS[0], name: "patient", timeoutMs: 3000 };
+  writeFileSync(join(dir, "tools.json"), JSON.stringify([quick, patient]));
+  const fake = await startFakeServer((req, res) => {
+    setTimeout(() => { res.writeHead(200, { "content-type": "application/json" }); res.end("{\"ok\":true}"); }, 600);
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY }, join(dir, "server.mjs"));
+  const cut = await srv.request(1, "tools/call", { name: "quick", arguments: {} });
+  assert.equal(cut.result.isError, true);
+  assert.match(cut.result.content[0].text, /TimeoutError/);
+  const ok = await srv.request(2, "tools/call", { name: "patient", arguments: {} });
+  assert.ok(!ok.result.isError);
+  assert.equal(ok.result.content[0].text, "{\"ok\":true}");
 });
 
 test("pr_check waits longer than the other tools: a review can take about 140 seconds before its 202", () => {
