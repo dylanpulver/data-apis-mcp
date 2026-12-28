@@ -75,9 +75,13 @@ async function callTool(tool, args) {
     return toolResult("RAPIDAPI_KEY contains spaces, line breaks or other characters a key cannot have. Copy it again as one line.", true);
   }
 
+  const a = args && typeof args === "object" && !Array.isArray(args) ? args : {};
+  const missing = (tool.inputSchema?.required ?? []).filter((k) => a[k] === undefined || a[k] === null || a[k] === "");
+  if (missing.length) return toolResult(`${tool.name} needs ${missing.join(", ")}. Nothing was sent, so nothing was billed.`, true);
+
   // a GET tool sends its arguments as the query string; every other tool POSTs them as JSON
   const get = tool.method === "GET";
-  const entries = get && args && typeof args === "object" && !Array.isArray(args) ? Object.entries(args) : [];
+  const entries = get ? Object.entries(a) : [];
   if (entries.some(([, v]) => typeof v !== "string")) {
     return toolResult(`${tool.name}: every argument must be a string. Nothing was sent, so nothing was billed.`, true);
   }
@@ -93,7 +97,7 @@ async function callTool(tool, args) {
         "x-rapidapi-host": tool.host,
         ...(get ? {} : { "content-type": "application/json" }),
       },
-      body: get ? undefined : JSON.stringify(args ?? {}),
+      body: get ? undefined : JSON.stringify(a),
       redirect: "error",
       signal: AbortSignal.timeout(tool.timeoutMs ?? TIMEOUT_MS),
     });
@@ -102,14 +106,30 @@ async function callTool(tool, args) {
     return toolResult(formatNetworkError(tool.name, err, apiKey), true);
   }
 
-  if (res.ok) return toolResult(bodyText);
+  const mask = (s) => s.split(apiKey).join("[key]");
+  // an upstream that echoes the key never shows it to the model, even written as JSON escapes (\u0061...):
+  // read the \u escapes once (linear, no parse); only if that shows the key is the read copy sent, masked
+  const escKey = JSON.stringify(apiKey).slice(1, -1);
+  const hide = (s) => {
+    const read = s.replace(/\\(u[0-9a-fA-F]{4}|[\s\S])/g, (m, e) =>   // one escape at a time, so \\ is never read as the start of another
+      e[0] === "u" && e.length === 5 ? JSON.stringify(String.fromCharCode(parseInt(e.slice(1), 16))).slice(1, -1) : e === "/" ? "/" : m);
+    const shows = read.includes(apiKey) || read.includes(escKey);
+    return mask(shows ? read.split(escKey).join("[key]") : s);
+  };
+  if (res.ok) {
+    let only;
+    try { only = JSON.parse(bodyText); } catch { /* not JSON: a page or an image link */ }
+    const failed = only && typeof only === "object" && !Array.isArray(only) && only.error &&
+      Object.keys(only).every((k) => ["error", "message", "status", "code", "requestId", "request_id", "timestamp", "details"].includes(k));   // an error sent as 200
+    return failed ? toolResult(`${tool.name} failed: ${mask(extractErrorDetail(hide(bodyText)))}`, true) : toolResult(hide(bodyText));
+  }
 
-  const detail = extractErrorDetail(bodyText);
+  const detail = mask(extractErrorDetail(hide(bodyText)));   // hide first: a cut could leave part of the key
   let text = detail
     ? `${tool.name} failed: HTTP ${res.status}. ${detail}`
     : `${tool.name} failed: HTTP ${res.status}.`;
   const runId = tool.keepsRunId ? extractRunId(bodyText) : null;   // a run that may still finish keeps its id
-  if (runId) text += ` runId: ${runId}`;
+  if (runId) text += mask(` runId: ${runId}`);
   if (res.status === 401 || res.status === 403) {
     text += ` Check RAPIDAPI_KEY and that you are subscribed to this API: ${tool.rapidapi}`;
   } else if (res.status === 429) {

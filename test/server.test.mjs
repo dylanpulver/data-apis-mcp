@@ -219,6 +219,7 @@ test("3. tools/call works for every tool in tools.json", async (t) => {
   for (let i = 0; i < TOOLS.length; i++) {
     const tool = TOOLS[i];
     const args = { sampleArg: tool.name, index: tool.method === "GET" ? String(i) : i };
+    for (const k of tool.inputSchema.required ?? []) args[k] = "x";
     const resp = await srv.request(i + 1, "tools/call", {
       name: tool.name,
       arguments: args,
@@ -231,7 +232,7 @@ test("3. tools/call works for every tool in tools.json", async (t) => {
     assert.equal(resp.result.content[0].type, "text");
 
     const get = tool.method === "GET";
-    const url = get ? `${tool.path}?sampleArg=${tool.name}&index=${i}` : tool.path;
+    const url = get ? `${tool.path}?${new URLSearchParams(args)}` : tool.path;
     const expectedBody = JSON.stringify({ ok: true, path: url, received: get ? null : args });
     assert.equal(resp.result.content[0].text, expectedBody);
 
@@ -421,7 +422,7 @@ test("chunked framing, multiple messages per chunk, concurrent calls, 429, and c
     jsonrpc: "2.0",
     id: 10,
     method: "tools/call",
-    params: { name: TOOLS[0].name, arguments: {} },
+    params: { name: TOOLS[0].name, arguments: { url: "https://example.com" } },
   });
   const m2 = JSON.stringify({
     jsonrpc: "2.0",
@@ -576,10 +577,10 @@ test("a tool's timeoutMs is the fetch timeout: shorter aborts, longer waits", as
   });
   t.after(() => fake.close());
   const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY }, join(dir, "server.mjs"));
-  const cut = await srv.request(1, "tools/call", { name: "quick", arguments: {} });
+  const cut = await srv.request(1, "tools/call", { name: "quick", arguments: { url: "https://example.com" } });
   assert.equal(cut.result.isError, true);
   assert.match(cut.result.content[0].text, /TimeoutError/);
-  const ok = await srv.request(2, "tools/call", { name: "patient", arguments: {} });
+  const ok = await srv.request(2, "tools/call", { name: "patient", arguments: { url: "https://example.com" } });
   assert.ok(!ok.result.isError);
   assert.equal(ok.result.content[0].text, "{\"ok\":true}");
 });
@@ -588,4 +589,41 @@ test("pr_check waits longer than the other tools: a review can take about 140 se
   const pr = TOOLS.find((x) => x.name === "pr_check");
   assert.ok(pr.timeoutMs >= 160_000);
   assert.ok(TOOLS.filter((x) => x.name !== "pr_check").every((x) => x.timeoutMs === undefined));
+});
+
+test("missing required argument: no request is made", async (t) => {
+  let hits = 0;
+  const fake = await startFakeServer((req, res) => { hits++; res.writeHead(200); res.end("{}"); });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
+  const resp = await srv.request(1, "tools/call", { name: TOOLS[0].name, arguments: {} });
+  assert.equal(resp.result.isError, true);
+  assert.ok(resp.result.content[0].text.includes("url"));
+  assert.equal(hits, 0);
+});
+
+test("a 200 error body is an error, and the key never shows", async (t) => {
+  const fake = await startFakeServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(`{"error":true,"message":"bad key \\u${TEST_KEY.charCodeAt(0).toString(16).padStart(4, "0")}${TEST_KEY.slice(1)}"}`);
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
+  const resp = await srv.request(1, "tools/call", { name: TOOLS[1].name, arguments: {} });
+  assert.equal(resp.result.isError, true);
+  assert.ok(!resp.result.content[0].text.includes(TEST_KEY));
+});
+
+test("an escaped key in a repeated field is hidden, and other values stay as sent", async (t) => {
+  const esc = `\\u${TEST_KEY.charCodeAt(0).toString(16).padStart(4, "0")}${TEST_KEY.slice(1)}`;
+  const fake = await startFakeServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(`{"echo":"${esc}","echo":"ok","id":9007199254740993}`);
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
+  const resp = await srv.request(1, "tools/call", { name: TOOLS[1].name, arguments: {} });
+  const text = resp.result.content[0].text;
+  assert.ok(!text.includes(esc) && !text.includes(TEST_KEY));
+  assert.ok(text.includes("9007199254740993"));
 });
