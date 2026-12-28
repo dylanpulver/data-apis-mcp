@@ -34,6 +34,8 @@ const sendError = (id, code, message) => send({ jsonrpc: "2.0", id, error: { cod
 const toolResult = (text, isError = false) =>
   isError ? { content: [{ type: "text", text }], isError: true } : { content: [{ type: "text", text }] };
 
+const cut = (s, n = 300) => s.slice(0, /[\uD800-\uDBFF]/.test(s[n - 1] ?? "") ? n - 1 : n);   // never half an emoji
+
 function extractErrorDetail(bodyText) {
   try {
     const parsed = JSON.parse(bodyText);
@@ -44,7 +46,7 @@ function extractErrorDetail(bodyText) {
   } catch {
     // non-JSON body
   }
-  return bodyText.slice(0, 300);
+  return cut(bodyText);
 }
 
 // Where the key shows in a reply, as sent or written with escapes (\u0074, \/, even escaped twice), put a mark in its place.
@@ -63,6 +65,12 @@ function readEscapes(s, letters) {
       const hex = s.slice(i + 2, i + 6);
       if (s[i + 1] === "u" && /^[0-9a-fA-F]{4}$/.test(hex)) {
         const ch = String.fromCharCode(parseInt(hex, 16));
+        const low = /^[dD][89aAbB]/.test(hex) && s.slice(i + 6, i + 8) === "\\u" && /^[dD][c-fC-F][0-9a-fA-F]{2}$/.test(s.slice(i + 8, i + 12)) ? s.slice(i + 8, i + 12) : null;
+        if (low) {   // \uD83D\uDE00, one emoji: the two escapes go together or not at all
+          parts.push([i, i + 12, letters ? `u${hex}u${low}` : ch + String.fromCharCode(parseInt(low, 16))]);
+          i += 12;
+          continue;
+        }
         parts.push([i, i + 6, letters && !KEY_CHAR.test(ch) ? `u${hex}` : ch]);
         i += 6;
       } else {
@@ -157,7 +165,7 @@ function formatNetworkError(toolName, err, apiKey) {
   const name = err && typeof err.name === "string" ? err.name : "Error";
   const msg = err && typeof err.message === "string" ? err.message : String(err);
   const code = err && err.cause && typeof err.cause.code === "string" ? ` (${err.cause.code})` : "";
-  return `${toolName} failed: ${name}: ${msg}${code}`.split(apiKey).join("[key]").slice(0, 300);
+  return cut(`${toolName} failed: ${name}: ${msg}${code}`.split(apiKey).join("[key]"));
 }
 
 async function callTool(tool, args) {
