@@ -34,7 +34,9 @@ const sendError = (id, code, message) => send({ jsonrpc: "2.0", id, error: { cod
 const toolResult = (text, isError = false) =>
   isError ? { content: [{ type: "text", text }], isError: true } : { content: [{ type: "text", text }] };
 
-const cut = (s, n = 300) => s.slice(0, /[\uD800-\uDBFF]/.test(s[n - 1] ?? "") ? n - 1 : n);   // never half an emoji
+// never half an emoji, as sent or escaped (\uD83D\uDE00), and never part of an escape
+const cut = (s, n = 300) => s.length <= n ? s
+  : s.slice(0, /[\uD800-\uDBFF]/.test(s[n - 1]) ? n - 1 : n).replace(/\\u[dD][89abAB][0-9a-fA-F]{2}$|\\u[0-9a-fA-F]{0,3}$/, "");
 
 function extractErrorDetail(bodyText) {
   try {

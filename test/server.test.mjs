@@ -747,3 +747,14 @@ test("error text is cut at 300 without splitting an emoji", async (t) => {
   assert.ok(!/[\uD800-\uDBFF]$/.test(text), JSON.stringify(text.slice(-3)));
   assert.ok(!text.includes(TEST_KEY));
 });
+
+test("error text cut at 300 never ends in part of an escape", async (t) => {
+  const fake = await startFakeServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(`{"error":true,"details":"${"x".repeat(269)}\\uD83D\\uDE00"}`);
+  });
+  t.after(() => fake.close());
+  const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: TEST_KEY });
+  const text = (await srv.request(1, "tools/call", { name: TOOLS[1].name, arguments: {} })).result.content[0].text;
+  assert.ok(text.endsWith("x"), JSON.stringify(text.slice(-8)));
+});
