@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/dylanpulver/data-apis-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/dylanpulver/data-apis-mcp/releases/download/v0.1.0/data-apis-mcp.mcpb",
-      "fileSha256": "1b01e7b7e67c8f8f88f96247faaea233a50a7f9d73827b0b9e06c76721a3febe",
+      "identifier": "https://github.com/dylanpulver/data-apis-mcp/releases/download/v0.1.1/data-apis-mcp.mcpb",
+      "fileSha256": "ecbfb4af7121f4d1043cd7d7da0133cec8a2f4b5cb81235511e6d2845a13ec44",
       "transport": {
         "type": "stdio"
       },

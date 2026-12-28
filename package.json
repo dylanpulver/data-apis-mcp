@@ -1,6 +1,6 @@
 {
   "name": "data-apis-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MCP server with seven public-data tools (screenshots, EU tenders, contractor licenses, domain rank, Sweden jobs, Wikipedia pageviews, trade balance) and an AI pull request fix checker, through your own RapidAPI key.",
   "type": "module",
   "license": "MIT",
