@@ -758,3 +758,19 @@ test("error text cut at 300 never ends in part of an escape", async (t) => {
   const text = (await srv.request(1, "tools/call", { name: TOOLS[1].name, arguments: {} })).result.content[0].text;
   assert.ok(text.endsWith("x"), JSON.stringify(text.slice(-8)));
 });
+
+test("error text: the cut keeps escapes whole, and a key named like a field leaves the error as sent", async (t) => {
+  const cases = [
+    [TEST_KEY, 200, `{"error":true,"details":"${"a".repeat(266)}\\n\\uD83D\\uDE00end"}`, (x) => x.endsWith("\\n")],
+    [TEST_KEY, 200, `{"error":true,"details":"${"a".repeat(270)}\\\\u1end"}`, (x) => x.endsWith("\\\\u1e")],
+    ["error", 400, JSON.stringify({ error: "a".repeat(400) + "END" }), (x) => x.endsWith("END")],
+    ["true", 400, `{"error":true,"message":"Bad request"}`, (x) => x.endsWith("Bad request")],
+  ];
+  for (const [key, status, body, ok] of cases) {
+    const fake = await startFakeServer((req, res) => { res.writeHead(status, { "content-type": "application/json" }); res.end(body); });
+    t.after(() => fake.close());
+    const srv = spawnServer(t, { DATA_APIS_MCP_BASE_URL: fake.baseUrl, RAPIDAPI_KEY: key });
+    const text = (await srv.request(1, "tools/call", { name: TOOLS[1].name, arguments: {} })).result.content[0].text;
+    assert.ok(ok(text), JSON.stringify(text.slice(-12)));
+  }
+});

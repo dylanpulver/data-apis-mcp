@@ -34,21 +34,26 @@ const sendError = (id, code, message) => send({ jsonrpc: "2.0", id, error: { cod
 const toolResult = (text, isError = false) =>
   isError ? { content: [{ type: "text", text }], isError: true } : { content: [{ type: "text", text }] };
 
-// never half an emoji, as sent or escaped (\uD83D\uDE00), and never part of an escape
-const cut = (s, n = 300) => s.length <= n ? s
-  : s.slice(0, /[\uD800-\uDBFF]/.test(s[n - 1]) ? n - 1 : n).replace(/\\u[dD][89abAB][0-9a-fA-F]{2}$|\\u[0-9a-fA-F]{0,3}$/, "");
+// cut where one character or escape ends (readEscapes, below), so never half an emoji or half an escape
+function cut(s, n = 300) {
+  if (s.length <= n) return s;
+  let end = 0;
+  for (const [, b] of readEscapes(s.slice(0, n + 12), true).parts) { if (b > n) break; end = b; }
+  return s.slice(0, end);
+}
 
-function extractErrorDetail(bodyText) {
+// the error string or message as sent, else the start of the body: hide() runs on what is sent, a cut only after it
+function extractErrorDetail(bodyText, hide) {
   try {
     const parsed = JSON.parse(bodyText);
     if (parsed && typeof parsed === "object") {
-      if (typeof parsed.error === "string" && parsed.error) return parsed.error;
-      if (typeof parsed.message === "string" && parsed.message) return parsed.message;
+      if (typeof parsed.error === "string" && parsed.error) return hide(parsed.error);
+      if (typeof parsed.message === "string" && parsed.message) return hide(parsed.message);
     }
   } catch {
     // non-JSON body
   }
-  return cut(bodyText);
+  return cut(hide(bodyText));
 }
 
 // Where the key shows in a reply, as sent or written with escapes (\u0074, \/, even escaped twice), put a mark in its place.
@@ -80,7 +85,11 @@ function readEscapes(s, letters) {
         parts.push([i, i + 1 + next.length, (!letters && JSON_READS[next]) || next]);
         i += 1 + next.length;
       }
-    } else { parts.push([i, i + 1, s[i]]); i += 1; }
+    } else {
+      const c = String.fromCodePoint(s.codePointAt(i));   // a whole character
+      parts.push([i, i + c.length, c]);
+      i += c.length;
+    }
   }
   return { parts, escapes };
 }
@@ -223,7 +232,7 @@ async function callTool(tool, args) {
     if (!failed) return toolResult(hide(bodyText));
   }
 
-  const detail = hide(extractErrorDetail(hide(bodyText)));   // hide before the cut, and again after the JSON is read
+  const detail = extractErrorDetail(bodyText, hide);
   let text = detail
     ? `${tool.name} failed: ${res.ok ? "" : `HTTP ${res.status}. `}${detail}`
     : `${tool.name} failed: HTTP ${res.status}.`;
