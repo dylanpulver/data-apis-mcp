@@ -98,3 +98,43 @@ test("the server card and AI catalog match server.json and package.json", () => 
   assert.equal(card.remotes[0].url, server.remotes[0].url);
   assert.equal(catalog.entries[0].url, new URL("server-card", server.remotes[0].url + "/").href);
 });
+
+const postTo = (path, body, headers = {}) =>
+  POST(new Request(`https://example.test${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  }));
+
+test("/mcp/<job> lists and calls only that job's tools, by path or by the ?job= rewrite; an unknown job is 404", async () => {
+  const jobs = [...new Set(TOOLS.map((t) => t.job))];
+  assert.equal(jobs.length, 8);
+  for (const job of jobs) {
+    const want = TOOLS.filter((t) => t.job === job).map((t) => t.name);
+    for (const path of [`/mcp/${job}`, `/api/mcp?job=${job}`]) {
+      const init = await (await postTo(path, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} })).json();
+      assert.equal(init.result.serverInfo.name, job);
+      const list = await (await postTo(path, { jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
+      assert.deepEqual(list.result.tools.map((t) => t.name), want);
+    }
+  }
+  const other = await (await postTo("/mcp/eu-tenders", { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "trade_balance", arguments: { country: "CAN" } } }, { "x-rapidapi-key": CALLER_KEY })).json();
+  assert.equal(other.error.code, -32602);
+  const ok = await (await postTo("/mcp/trade-balance", { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "trade_balance", arguments: { country: "CAN" } } }, { "x-rapidapi-key": CALLER_KEY })).json();
+  assert.equal(ok.result.isError, undefined);
+  assert.equal(seen.at(-1).key, CALLER_KEY);
+  const nokey = await (await postTo("/mcp/trade-balance", { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "trade_balance", arguments: { country: "CAN" } } })).json();
+  assert.match(nokey.result.content[0].text, /X-RapidAPI-Key header/);
+  assert.equal((await postTo("/mcp/nope", { jsonrpc: "2.0", id: 6, method: "tools/list" })).status, 404);
+});
+
+test("registry/ holds one entry per job, each pointing at its own path", () => {
+  const main = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8"));
+  for (const job of new Set(TOOLS.map((t) => t.job))) {
+    const e = JSON.parse(readFileSync(new URL(`../registry/${job}.json`, import.meta.url), "utf8"));
+    assert.equal(e.name, `io.github.dylanpulver/${job}`);
+    assert.equal(e.version, main.version);
+    assert.equal(e.remotes[0].url, `${main.remotes[0].url}/${job}`);
+    assert.ok(e.description.length <= 100);
+  }
+});

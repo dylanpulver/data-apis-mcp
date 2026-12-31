@@ -18,6 +18,8 @@ const listedTools = rawTools.map(({ name, title, description, inputSchema }) => 
   inputSchema,
   annotations: { readOnlyHint: true, openWorldHint: true },
 }));
+// each tool's job ("contractor-license-lookup"): the hosted server also serves each job alone at /mcp/<job>
+export const JOBS = new Set(rawTools.map((t) => t.job));
 
 let baseUrlOverride = null;
 const rawBaseUrl = process.env.DATA_APIS_MCP_BASE_URL;
@@ -255,8 +257,9 @@ async function callTool(tool, args, rawKey, via) {
   return toolResult(hide(text), true);
 }
 
-// One JSON-RPC message in, its reply out (null when it needs none). apiKey and via say whose key a tool call spends.
-export async function handleMessage(msg, apiKey, via = ENV_KEY) {
+// One JSON-RPC message in, its reply out (null when it needs none). apiKey and via say whose key a tool call spends;
+// job, when given, limits the server to that job's tools.
+export async function handleMessage(msg, apiKey, via = ENV_KEY, job = null) {
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) return rpcError(null, -32600, "Invalid Request");
   if (!Object.prototype.hasOwnProperty.call(msg, "id") || msg.id === undefined) return null;
   if (!("method" in msg) && ("result" in msg || "error" in msg)) return null; // a response from the client: no reply
@@ -269,16 +272,16 @@ export async function handleMessage(msg, apiKey, via = ENV_KEY) {
     return result(id, {
       protocolVersion: VERSIONS.has(reqVer) ? reqVer : DEFAULT_VERSION,
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "data-apis-mcp", version: pkg.version },
+      serverInfo: { name: job ?? "data-apis-mcp", version: pkg.version },
       instructions: via.instructions,
     });
   }
   if (method === "ping") return result(id, {});
-  if (method === "tools/list") return result(id, { tools: listedTools });
+  if (method === "tools/list") return result(id, { tools: job ? listedTools.filter((t) => toolsByName.get(t.name).job === job) : listedTools });
   if (method === "tools/call") {
     const name = params && typeof params === "object" ? params.name : undefined;
     const tool = typeof name === "string" ? toolsByName.get(name) : undefined;
-    if (!tool) return rpcError(id, -32602, "Unknown tool");
+    if (!tool || (job && tool.job !== job)) return rpcError(id, -32602, "Unknown tool");
     const args = params && typeof params === "object" ? params.arguments : undefined;
     return result(id, await callTool(tool, args, apiKey, via));
   }

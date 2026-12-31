@@ -1,7 +1,7 @@
 // The hosted server: MCP over Streamable HTTP, stateless, JSON replies (no event stream).
 // It reuses server.mjs. A tool call spends only the caller's own RapidAPI key, from the X-RapidAPI-Key header
 // or Authorization: Bearer; this server holds no key of its own. Nothing here logs a key, an argument or a result.
-import { handleMessage, HEADER_KEY } from "../server.mjs";
+import { handleMessage, HEADER_KEY, JOBS } from "../server.mjs";
 
 const VERSIONS = new Set(["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]);
 const MAX_BODY = 1_000_000;
@@ -25,7 +25,16 @@ function callerKey(headers) {
   return m ? m[1] : "";
 }
 
+// /mcp/<job> (vercel.json rewrites it to ?job=<job>) serves only that job's tools; /mcp serves them all
+function jobOf(request) {
+  const url = new URL(request.url);
+  const job = url.searchParams.get("job") ?? /^\/mcp\/([^/]+)\/?$/.exec(url.pathname)?.[1] ?? null;
+  return job === null || job === "" ? { job: null } : JOBS.has(job) ? { job } : { unknown: true };
+}
+
 export async function POST(request) {
+  const { job, unknown } = jobOf(request);
+  if (unknown) return rpcFail(404, -32600, "No such MCP path. See https://github.com/dylanpulver/data-apis-mcp");
   const version = request.headers.get("mcp-protocol-version");
   if (version && !VERSIONS.has(version)) return rpcFail(400, -32600, `Unsupported MCP-Protocol-Version: ${version.slice(0, 40)}`);
 
@@ -44,7 +53,7 @@ export async function POST(request) {
   const key = callerKey(request.headers);
   const one = async (msg) => {
     try {
-      return await handleMessage(msg, key, HEADER_KEY);
+      return await handleMessage(msg, key, HEADER_KEY, job);
     } catch {
       const id = msg && typeof msg === "object" && msg.id !== undefined ? msg.id : null;
       return { jsonrpc: "2.0", id, error: { code: -32603, message: "Internal error" } };

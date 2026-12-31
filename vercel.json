@@ -13,6 +13,14 @@
     {
       "source": "/mcp/",
       "destination": "/api/mcp"
+    },
+    {
+      "source": "/mcp/:job",
+      "destination": "/api/mcp?job=:job"
+    },
+    {
+      "source": "/mcp/:job/",
+      "destination": "/api/mcp?job=:job"
     }
   ],
   "redirects": [

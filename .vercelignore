@@ -3,3 +3,5 @@ test/
 manifest.json
 glama.json
 server.json
+registry/
+bin/

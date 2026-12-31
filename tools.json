@@ -1,6 +1,7 @@
 [
   {
     "name": "screenshot_page",
+    "job": "full-page-screenshot",
     "title": "Full-Page Screenshot (scrolls first)",
     "host": "full-page-screenshot-scrolls-first.p.rapidapi.com",
     "path": "/screenshot",
@@ -84,6 +85,7 @@
   },
   {
     "name": "search_eu_tenders",
+    "job": "eu-tenders",
     "title": "EU Tender Search (TED)",
     "host": "eu-tender-search-ted.p.rapidapi.com",
     "path": "/eu-tenders",
@@ -153,6 +155,7 @@
   },
   {
     "name": "search_contractor_licenses",
+    "job": "contractor-license-lookup",
     "title": "US Contractor License Lookup (OR, WA, TX)",
     "host": "us-contractor-license-lookup-or-wa-tx.p.rapidapi.com",
     "path": "/contractor-licenses",
@@ -233,6 +236,7 @@
   },
   {
     "name": "domain_rank",
+    "job": "domain-rank-checker",
     "title": "Domain Rank Checker (Majestic Million)",
     "host": "domain-rank-checker-majestic-million.p.rapidapi.com",
     "path": "/domain-rank",
@@ -266,6 +270,7 @@
   },
   {
     "name": "search_sweden_jobs",
+    "job": "sweden-jobs",
     "title": "Sweden Job Ads (Platsbanken)",
     "host": "sweden-job-ads-platsbanken.p.rapidapi.com",
     "path": "/sweden-jobs",
@@ -321,6 +326,7 @@
   },
   {
     "name": "wikipedia_pageviews",
+    "job": "wikipedia-pageviews",
     "title": "Wikipedia Pageview Trends",
     "host": "wikipedia-pageview-trends.p.rapidapi.com",
     "path": "/wiki-interest",
@@ -366,6 +372,7 @@
   },
   {
     "name": "trade_balance",
+    "job": "trade-balance",
     "title": "External balance on goods and services (current USD) by country",
     "host": "trade-balance-by-country-world-bank.p.rapidapi.com",
     "path": "/trade-balance",
@@ -395,6 +402,7 @@
   },
   {
     "name": "pr_check",
+    "job": "pull-request-review",
     "title": "Pull Request Fix Checker for GitHub (AI review)",
     "host": "pull-request-fix-checker-for-github-ai-review.p.rapidapi.com",
     "path": "/pr-check",
@@ -419,6 +427,7 @@
   },
   {
     "name": "pr_check_result",
+    "job": "pull-request-review",
     "title": "Pull Request Fix Checker: read a running review",
     "host": "pull-request-fix-checker-for-github-ai-review.p.rapidapi.com",
     "path": "/pr-check",
