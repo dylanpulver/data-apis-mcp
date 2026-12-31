@@ -15,7 +15,7 @@ const ENTRIES = {
   "sweden-jobs": ["Sweden Jobs", "Search Swedish job ads from Platsbanken by keyword, place, occupation and remote work"],
   "wikipedia-pageviews": ["Wikipedia Pageviews", "Daily Wikipedia pageviews for up to 10 articles, with 7- and 30-day change and spikes"],
   "trade-balance": ["Trade Balance by Country", "World Bank trade balance (goods and services, current USD) for any country, by year"],
-  "pull-request-review": ["AI Pull Request Review", "AI review of a GitHub pull request: does it fix what it claims? fixes, does_not_fix or unsure"],
+  "pull-request-review": ["AI Pull Request Review", "AI review of a GitHub pull request: points worth a look and inputs it may get wrong"],
 };
 
 const missing = [...jobs].filter((j) => !ENTRIES[j]);
