@@ -1,0 +1,23 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "rewrites": [
+    {
+      "source": "/mcp",
+      "destination": "/api/mcp"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "https://github.com/dylanpulver/data-apis-mcp",
+      "permanent": false
+    }
+  ],
+  "functions": {
+    "api/mcp.mjs": {
+      "maxDuration": 200,
+      "includeFiles": "{tools.json,package.json}"
+    }
+  }
+}

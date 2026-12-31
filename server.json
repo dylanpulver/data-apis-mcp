@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/dylanpulver/data-apis-mcp",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/dylanpulver/data-apis-mcp/releases/download/v0.1.1/data-apis-mcp.mcpb",
-      "fileSha256": "ecbfb4af7121f4d1043cd7d7da0133cec8a2f4b5cb81235511e6d2845a13ec44",
+      "identifier": "https://github.com/dylanpulver/data-apis-mcp/releases/download/v0.2.0/data-apis-mcp.mcpb",
+      "fileSha256": "dca1c7e3001feee34317835205403b7a359582530bfa3f5e96b6184b6d9d9abb",
       "transport": {
         "type": "stdio"
       },
@@ -22,6 +22,20 @@
           "name": "RAPIDAPI_KEY",
           "description": "Your own RapidAPI key; calls are billed to your RapidAPI account.",
           "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://data-apis-mcp.vercel.app/mcp",
+      "headers": [
+        {
+          "name": "X-RapidAPI-Key",
+          "description": "Your own RapidAPI key, needed for tool calls (listing tools works without one); calls are billed to your RapidAPI account. Authorization: Bearer <key> also works.",
+          "isRequired": false,
           "isSecret": true
         }
       ]

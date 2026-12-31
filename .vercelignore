@@ -1,0 +1,5 @@
+test/
+*.mcpb
+manifest.json
+glama.json
+server.json
