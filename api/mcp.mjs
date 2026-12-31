@@ -5,6 +5,7 @@ import { handleMessage, HEADER_KEY } from "../server.mjs";
 
 const VERSIONS = new Set(["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]);
 const MAX_BODY = 1_000_000;
+const MAX_BATCH = 10;   // each tool call in a batch is its own upstream request
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "POST, GET, DELETE, OPTIONS",
@@ -53,6 +54,7 @@ export async function POST(request) {
   // a batch (allowed before 2025-06-18) gets an array back; notifications and client responses get 202 and no body
   if (Array.isArray(body)) {
     if (!body.length) return rpcFail(400, -32600, "Invalid Request");
+    if (body.length > MAX_BATCH) return rpcFail(400, -32600, `A batch holds at most ${MAX_BATCH} messages`);
     const replies = (await Promise.all(body.map(one))).filter(Boolean);
     return replies.length ? json(replies) : new Response(null, { status: 202, headers: CORS });
   }

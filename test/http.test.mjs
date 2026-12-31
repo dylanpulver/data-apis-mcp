@@ -62,7 +62,7 @@ test("the caller's key goes upstream, from X-RapidAPI-Key or Authorization: Bear
   assert.ok(seen.every((s) => s.key !== SERVER_ENV_KEY));
 });
 
-test("notifications get 202, bad JSON 400, a batch an array, an unknown protocol version 400", async () => {
+test("notifications get 202, bad JSON 400, a batch an array (at most 10), an unknown protocol version 400", async () => {
   const note = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
   assert.equal(note.status, 202);
   assert.equal(await note.text(), "");
@@ -73,6 +73,9 @@ test("notifications get 202, bad JSON 400, a batch an array, an unknown protocol
 
   const batch = await post([{ jsonrpc: "2.0", id: 1, method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }]);
   assert.deepEqual(await batch.json(), [{ jsonrpc: "2.0", id: 1, result: {} }]);
+
+  const big = await post(Array.from({ length: 11 }, (_, i) => ({ jsonrpc: "2.0", id: i, method: "ping" })));
+  assert.equal(big.status, 400);
 
   const ver = await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { "mcp-protocol-version": "1999-01-01" });
   assert.equal(ver.status, 400);
