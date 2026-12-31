@@ -58,7 +58,7 @@
     },
     {
       "name": "search_contractor_licenses",
-      "description": "Search public contractor license records in Oregon, Washington and Texas by license number, business name, trade, location or expiration date."
+      "description": "Search public contractor license records in California, Oregon, Washington and Texas by license number, business name, trade, location or expiration date."
     },
     {
       "name": "domain_rank",

@@ -8,7 +8,7 @@ const main = read("../server.json");
 const jobs = new Set(read("../tools.json").map((t) => t.job));
 
 const ENTRIES = {
-  "contractor-license-lookup": ["Contractor License Lookup", "Look up contractor licenses in Oregon, Washington and Texas by number, business name, trade or city"],
+  "contractor-license-lookup": ["Contractor License Lookup", "Look up contractor licenses in California, Oregon, Washington and Texas by number, business name, trade or city"],
   "full-page-screenshot": ["Full Page Screenshot", "Screenshot a whole web page as one PNG or JPEG, scrolled first so lazy images load"],
   "eu-tenders": ["EU Tenders", "Search EU public tenders from TED by keyword, buyer country, CPV code and date"],
   "domain-rank-checker": ["Domain Rank Checker", "Check the Majestic Million global rank of up to 10 domains at once"],
