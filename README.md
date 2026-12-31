@@ -28,7 +28,7 @@ Then use it to: (1) check the Majestic Million rank of github.com and wikipedia.
 | `search_sweden_jobs` | Swedish job ads from Platsbanken by keyword, occupation, municipality, region, remote work and date | [Sweden Job Ads](https://rapidapi.com/dylanryanpulver/api/sweden-job-ads-platsbanken) |
 | `wikipedia_pageviews` | Daily Wikipedia pageviews for up to 10 articles, with 7-day and 30-day change, peak day and a spike flag | [Wikipedia Pageview Trends](https://rapidapi.com/dylanryanpulver/api/wikipedia-pageview-trends) |
 | `trade_balance` | External balance on goods and services (current USD) by country, newest years first, from the World Bank | [Trade Balance by Country](https://rapidapi.com/dylanryanpulver/api/trade-balance-by-country-world-bank) |
-| `pr_check` | An AI reviewer reads a public GitHub pull request and says whether it fixes what it claims: `fixes`, `does_not_fix` or `unsure`, with reasons. Read-only | [Pull Request Fix Checker](https://rapidapi.com/dylanryanpulver/api/pull-request-fix-checker-for-github-ai-review) |
+| `pr_check` | An AI reviewer reads a public GitHub pull request and lists points worth a look: reasons tied to files and named inputs the change may still get wrong. Read-only | [Pull Request Fix Checker](https://rapidapi.com/dylanryanpulver/api/pull-request-fix-checker-for-github-ai-review) |
 | `pr_check_result` | Reads a review `pr_check` started but did not finish (a 202, or an error that gave a `runId`), by its `runId` | same as `pr_check` |
 
 Most tools return up to 10 rows per call as `{ "count", "results", "source" }`. Keep the `source` credit when you share results.
