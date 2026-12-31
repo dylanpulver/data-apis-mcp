@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.dylanpulver/pull-request-review",
+  "title": "AI Pull Request Review",
+  "description": "AI review of a GitHub pull request: does it fix what it claims? fixes, does_not_fix or unsure",
+  "repository": {
+    "url": "https://github.com/dylanpulver/data-apis-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/dylanpulver/data-apis-mcp",
+  "version": "0.2.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://data-apis-mcp.vercel.app/mcp/pull-request-review",
+      "headers": [
+        {
+          "name": "X-RapidAPI-Key",
+          "description": "Your own RapidAPI key, needed for tool calls (listing tools works without one); calls are billed to your RapidAPI account. Authorization: Bearer <key> also works.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

@@ -10,3 +10,5 @@ vercel.json
 .vercelignore
 server-card.json
 .well-known/
+registry/
+bin/

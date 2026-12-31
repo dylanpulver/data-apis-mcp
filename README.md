@@ -66,6 +66,23 @@ Any client that takes a JSON config with remote servers:
 
 Without a key, a tool call returns a short message with the page to subscribe on.
 
+### One job per address
+
+Want just one tool? Each job has its own address on the same server, listing only that tool:
+
+| Address | Tool |
+|---|---|
+| `https://data-apis-mcp.vercel.app/mcp/contractor-license-lookup` | `search_contractor_licenses` |
+| `https://data-apis-mcp.vercel.app/mcp/full-page-screenshot` | `screenshot_page` |
+| `https://data-apis-mcp.vercel.app/mcp/eu-tenders` | `search_eu_tenders` |
+| `https://data-apis-mcp.vercel.app/mcp/domain-rank-checker` | `domain_rank` |
+| `https://data-apis-mcp.vercel.app/mcp/sweden-jobs` | `search_sweden_jobs` |
+| `https://data-apis-mcp.vercel.app/mcp/wikipedia-pageviews` | `wikipedia_pageviews` |
+| `https://data-apis-mcp.vercel.app/mcp/trade-balance` | `trade_balance` |
+| `https://data-apis-mcp.vercel.app/mcp/pull-request-review` | `pr_check`, `pr_check_result` |
+
+Same key header, same billing. Each is also its own entry in the MCP registry (`io.github.dylanpulver/<job>`).
+
 ## Install
 
 To run it on your own machine instead:
