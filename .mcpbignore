@@ -8,3 +8,5 @@ api/
 vercel.json
 .vercel/
 .vercelignore
+server-card.json
+.well-known/

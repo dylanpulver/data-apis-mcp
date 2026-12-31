@@ -1,0 +1,12 @@
+{
+  "specVersion": "1.0",
+  "entries": [
+    {
+      "identifier": "urn:air:data-apis-mcp.vercel.app:mcp:data-apis-mcp",
+      "type": "application/mcp-server-card+json",
+      "url": "https://data-apis-mcp.vercel.app/mcp/server-card",
+      "displayName": "Data APIs (RapidAPI)",
+      "description": "Screenshots, EU tenders, contractor licenses, domain rank, jobs, pageviews, trade data via RapidAPI"
+    }
+  ]
+}

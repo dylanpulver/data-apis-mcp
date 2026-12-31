@@ -88,3 +88,13 @@ test("GET and DELETE are 405, OPTIONS is a CORS preflight", async () => {
   assert.equal(pre.status, 204);
   assert.match(pre.headers.get("access-control-allow-headers"), /x-rapidapi-key/);
 });
+
+test("the server card and AI catalog match server.json and package.json", () => {
+  const read = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8"));
+  const server = read("../server.json"), card = read("../server-card.json"), catalog = read("../.well-known/ai-catalog.json");
+  assert.equal(card.version, read("../package.json").version);
+  assert.equal(card.name, server.name);
+  assert.ok(card.description.length <= 100);
+  assert.equal(card.remotes[0].url, server.remotes[0].url);
+  assert.equal(catalog.entries[0].url, new URL("server-card", server.remotes[0].url + "/").href);
+});
