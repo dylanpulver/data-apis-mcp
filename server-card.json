@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+  "name": "io.github.dylanpulver/data-apis-mcp",
+  "version": "0.2.0",
+  "title": "Data APIs (RapidAPI)",
+  "description": "Screenshots, EU tenders, contractor licenses, domain rank, jobs, pageviews, trade data via RapidAPI",
+  "websiteUrl": "https://github.com/dylanpulver/data-apis-mcp",
+  "repository": {
+    "url": "https://github.com/dylanpulver/data-apis-mcp",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://data-apis-mcp.vercel.app/mcp",
+      "headers": [
+        {
+          "name": "X-RapidAPI-Key",
+          "description": "Your own RapidAPI key, needed for tool calls (listing tools works without one); calls are billed to your RapidAPI account. Authorization: Bearer <key> also works.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ],
+      "supportedProtocolVersions": [
+        "2025-11-25",
+        "2025-06-18",
+        "2025-03-26",
+        "2024-11-05"
+      ]
+    }
+  ]
+}

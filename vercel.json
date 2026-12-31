@@ -3,6 +3,10 @@
   "framework": null,
   "rewrites": [
     {
+      "source": "/mcp/server-card",
+      "destination": "/server-card.json"
+    },
+    {
       "source": "/mcp",
       "destination": "/api/mcp"
     },
@@ -23,5 +27,41 @@
       "maxDuration": 200,
       "includeFiles": "{tools.json,package.json}"
     }
-  }
+  },
+  "headers": [
+    {
+      "source": "/mcp/server-card",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/mcp-server-card+json"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/.well-known/ai-catalog.json",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/ai-catalog+json"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    }
+  ]
 }
