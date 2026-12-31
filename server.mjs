@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const VERSIONS = new Set(["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]);
 const DEFAULT_VERSION = "2025-11-25";
@@ -29,8 +30,21 @@ if (rawBaseUrl) {
 }
 
 const send = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`);
-const sendResult = (id, result) => send({ jsonrpc: "2.0", id, result });
-const sendError = (id, code, message) => send({ jsonrpc: "2.0", id, error: { code, message } });
+const result = (id, res) => ({ jsonrpc: "2.0", id, result: res });
+const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
+const sendError = (id, code, message) => send(rpcError(id, code, message));
+
+// Where the key comes from: RAPIDAPI_KEY on the user's machine (stdio), or the caller's own header on the hosted server (api/mcp.mjs)
+const ENV_KEY = {
+  name: "RAPIDAPI_KEY",
+  missing: (url) => `Set RAPIDAPI_KEY to your own RapidAPI key. Calls are billed to your RapidAPI account. Subscribe to this API (free plan available) and copy the key from: ${url}`,
+  instructions: "Public-data tools served through RapidAPI. Each call uses the RAPIDAPI_KEY set for this server and is billed to that RapidAPI account.",
+};
+export const HEADER_KEY = {
+  name: "your X-RapidAPI-Key header",
+  missing: (url) => `Send your own RapidAPI key in the X-RapidAPI-Key header (or Authorization: Bearer <key>). Calls are billed to your RapidAPI account. Subscribe to this API (free plan available) and copy the key from: ${url}`,
+  instructions: "Public-data tools served through RapidAPI. Listing tools needs no key. Each tool call uses the RapidAPI key you send in the X-RapidAPI-Key header (or Authorization: Bearer) and is billed to your RapidAPI account.",
+};
 const toolResult = (text, isError = false) =>
   isError ? { content: [{ type: "text", text }], isError: true } : { content: [{ type: "text", text }] };
 
@@ -179,16 +193,11 @@ function formatNetworkError(toolName, err, apiKey) {
   return cut(`${toolName} failed: ${name}: ${msg}${code}`.split(apiKey).join("[key]"));
 }
 
-async function callTool(tool, args) {
-  const apiKey = (process.env.RAPIDAPI_KEY ?? "").trim();
-  if (!apiKey) {
-    return toolResult(
-      `Set RAPIDAPI_KEY to your own RapidAPI key. Calls are billed to your RapidAPI account. Subscribe to this API (free plan available) and copy the key from: ${tool.rapidapi}`,
-      true,
-    );
-  }
+async function callTool(tool, args, rawKey, via) {
+  const apiKey = (rawKey ?? "").trim();
+  if (!apiKey) return toolResult(via.missing(tool.rapidapi), true);
   if (!/^[\x21-\x7e]+$/.test(apiKey)) {
-    return toolResult("RAPIDAPI_KEY contains spaces, line breaks or other characters a key cannot have. Copy it again as one line.", true);
+    return toolResult(`${via.name} contains spaces, line breaks or other characters a key cannot have. Copy it again as one line.`, true);
   }
 
   const a = args && typeof args === "object" && !Array.isArray(args) ? args : {};
@@ -239,48 +248,42 @@ async function callTool(tool, args) {
   const runId = tool.keepsRunId ? extractRunId(bodyText) : null;   // a run that may still finish keeps its id
   if (runId) text += hide(` runId: ${runId}`);
   if (res.status === 401 || res.status === 403) {
-    text += ` Check RAPIDAPI_KEY and that you are subscribed to this API: ${tool.rapidapi}`;
+    text += ` Check ${via.name} and that you are subscribed to this API: ${tool.rapidapi}`;
   } else if (res.status === 429) {
     text += ` Rate limit or quota reached; try again later or check your plan on ${tool.rapidapi}`;
   }
   return toolResult(hide(text), true);
 }
 
-async function handleMessage(msg) {
-  if (!msg || typeof msg !== "object" || Array.isArray(msg)) {
-    sendError(null, -32600, "Invalid Request");
-    return;
-  }
-  if (!Object.prototype.hasOwnProperty.call(msg, "id") || msg.id === undefined) return;
-  if (!("method" in msg) && ("result" in msg || "error" in msg)) return; // a response from the client: no reply
+// One JSON-RPC message in, its reply out (null when it needs none). apiKey and via say whose key a tool call spends.
+export async function handleMessage(msg, apiKey, via = ENV_KEY) {
+  if (!msg || typeof msg !== "object" || Array.isArray(msg)) return rpcError(null, -32600, "Invalid Request");
+  if (!Object.prototype.hasOwnProperty.call(msg, "id") || msg.id === undefined) return null;
+  if (!("method" in msg) && ("result" in msg || "error" in msg)) return null; // a response from the client: no reply
 
   const { id, method, params } = msg;
-  if (typeof method !== "string") {
-    sendError(id, -32600, "Invalid Request");
-    return;
-  }
+  if (typeof method !== "string") return rpcError(id, -32600, "Invalid Request");
 
   if (method === "initialize") {
     const reqVer = params && typeof params === "object" ? params.protocolVersion : undefined;
-    sendResult(id, {
+    return result(id, {
       protocolVersion: VERSIONS.has(reqVer) ? reqVer : DEFAULT_VERSION,
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: "data-apis-mcp", version: pkg.version },
-      instructions: "Public-data tools served through RapidAPI. Each call uses the RAPIDAPI_KEY set for this server and is billed to that RapidAPI account.",
+      instructions: via.instructions,
     });
-    return;
   }
-  if (method === "ping") return sendResult(id, {});
-  if (method === "tools/list") return sendResult(id, { tools: listedTools });
+  if (method === "ping") return result(id, {});
+  if (method === "tools/list") return result(id, { tools: listedTools });
   if (method === "tools/call") {
     const name = params && typeof params === "object" ? params.name : undefined;
     const tool = typeof name === "string" ? toolsByName.get(name) : undefined;
-    if (!tool) return sendError(id, -32602, "Unknown tool");
+    if (!tool) return rpcError(id, -32602, "Unknown tool");
     const args = params && typeof params === "object" ? params.arguments : undefined;
-    return sendResult(id, await callTool(tool, args));
+    return result(id, await callTool(tool, args, apiKey, via));
   }
 
-  sendError(id, -32601, "Method not found");
+  return rpcError(id, -32601, "Method not found");
 }
 
 function processLine(line) {
@@ -293,28 +296,34 @@ function processLine(line) {
     sendError(null, -32700, "Parse error");
     return;
   }
-  handleMessage(msg).catch(() => {
+  handleMessage(msg, process.env.RAPIDAPI_KEY).then((reply) => reply && send(reply), () => {
     if (msg && typeof msg === "object" && Object.prototype.hasOwnProperty.call(msg, "id") && msg.id !== undefined) {
       sendError(msg.id, -32603, "Internal error");
     }
   });
 }
 
-process.stdout.on("error", () => {});
+// stdio only when run as a program (npx, the bundle, node server.mjs); the hosted server imports this file instead
+let isMain = false;
+try { isMain = realpathSync(process.argv[1]) === fileURLToPath(import.meta.url); } catch { /* no script path */ }
 
-let buffer = "";
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (chunk) => {
-  buffer += chunk;
-  let idx;
-  while ((idx = buffer.indexOf("\n")) !== -1) {
-    processLine(buffer.slice(0, idx));
-    buffer = buffer.slice(idx + 1);
-  }
-});
-process.stdin.on("end", () => {
-  if (buffer.length > 0) {
-    processLine(buffer);
-    buffer = "";
-  }
-});
+if (isMain) {
+  process.stdout.on("error", () => {});
+
+  let buffer = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => {
+    buffer += chunk;
+    let idx;
+    while ((idx = buffer.indexOf("\n")) !== -1) {
+      processLine(buffer.slice(0, idx));
+      buffer = buffer.slice(idx + 1);
+    }
+  });
+  process.stdin.on("end", () => {
+    if (buffer.length > 0) {
+      processLine(buffer);
+      buffer = "";
+    }
+  });
+}

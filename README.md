@@ -4,7 +4,7 @@
 
 An MCP server that gives AI assistants seven public-data tools and an AI review of GitHub pull requests. Each tool calls one API on RapidAPI with **your own RapidAPI key**, so calls are billed to your RapidAPI account. Every data API has a free Basic plan of 20 calls a month; the pull request checker's free plan has 2 checks a month, then US$1 a check.
 
-No dependencies: one file, Node 18 or newer.
+No dependencies: one file, Node 18 or newer. Or use the [hosted server](#use-the-hosted-server) with no install.
 
 <!-- mcp-name: io.github.dylanpulver/data-apis-mcp -->
 
@@ -38,9 +38,37 @@ Most tools return up to 10 rows per call as `{ "count", "results", "source" }`. 
 1. Open the RapidAPI page of each API you want (links above) and subscribe. The Basic plan is free for 20 calls a month (2 checks a month for the pull request checker); the pay-per-use plan is priced per call on each page.
 2. Copy your key (`X-RapidAPI-Key`) from the code snippet on any of those pages, or from your RapidAPI apps page under Authorization. One key works for every API you subscribe to.
 
-Without `RAPIDAPI_KEY` set, each tool returns a short message with the page to subscribe on.
+Run locally without `RAPIDAPI_KEY` set, each tool returns a short message with the page to subscribe on.
+
+## Use the hosted server
+
+No install: point any client that speaks Streamable HTTP at `https://data-apis-mcp.vercel.app/mcp` and send your RapidAPI key in the `X-RapidAPI-Key` header (`Authorization: Bearer <key>` also works). Listing tools needs no key; each tool call uses yours and is billed to your RapidAPI account. The server holds no key of its own and logs no keys, arguments or results.
+
+Claude Code:
+
+```sh
+claude mcp add --transport http data-apis https://data-apis-mcp.vercel.app/mcp --header "X-RapidAPI-Key: your-rapidapi-key"
+```
+
+Any client that takes a JSON config with remote servers:
+
+```json
+{
+  "mcpServers": {
+    "data-apis": {
+      "type": "http",
+      "url": "https://data-apis-mcp.vercel.app/mcp",
+      "headers": { "X-RapidAPI-Key": "your-rapidapi-key" }
+    }
+  }
+}
+```
+
+Without a key, a tool call returns a short message with the page to subscribe on.
 
 ## Install
+
+To run it on your own machine instead:
 
 Claude Desktop, Cursor, or any client that takes a JSON config:
 
@@ -66,7 +94,7 @@ Claude Desktop also takes the one-click bundle `data-apis-mcp.mcpb` from the [la
 
 ## How your key is handled
 
-The key goes only to `https://<api>.p.rapidapi.com` in the `X-RapidAPI-Key` header. Redirects are refused, so it is never sent to another host. The server writes nothing to disk and never logs your key, your arguments or the results.
+Locally or on the hosted server, the key goes only to `https://<api>.p.rapidapi.com` in the `X-RapidAPI-Key` header. Redirects are refused, so it is never sent to another host. The server writes nothing to disk and never logs your key, your arguments or the results. The hosted server (`api/mcp.mjs`, on Vercel) runs the same code and uses only the key sent with each request.
 
 ## Develop
 
@@ -74,7 +102,7 @@ The key goes only to `https://<api>.p.rapidapi.com` in the `X-RapidAPI-Key` head
 npm test
 ```
 
-The tests run every tool against a local fake server; they make no network calls.
+The tests run every tool, over stdio and over HTTP, against a local fake server; they make no network calls. `vercel deploy --prod` publishes the hosted server.
 
 ## License
 
