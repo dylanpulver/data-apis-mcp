@@ -156,11 +156,11 @@
   {
     "name": "search_contractor_licenses",
     "job": "contractor-license-lookup",
-    "title": "US Contractor License Lookup (OR, WA, TX)",
+    "title": "US Contractor License Lookup (CA, OR, WA, TX)",
     "host": "us-contractor-license-lookup-or-wa-tx.p.rapidapi.com",
     "path": "/contractor-licenses",
     "rapidapi": "https://rapidapi.com/dylanryanpulver/api/us-contractor-license-lookup-or-wa-tx",
-    "description": "Search public contractor license records in Oregon, Washington and Texas by license number, business name, trade, location or expiration date.\n\nSearch public contractor license records from three state agencies, refreshed daily: Oregon Construction Contractors Board, Washington Labor & Industries and Texas TDLR.\n\nLook up a license number, or search by business name, license type, city, county, ZIP code, status and expiration window. Results include license type and class, status, issue and expiration dates, business name, city, county and ZIP, the source name and link (Washington rows link to the official license lookup), and for Oregon, bond and insurance companies and expiration dates.\n\nWhat it does not include: street addresses, phone numbers, email addresses or separate owner names. A public business name can be a person's name. Texas records carry an expiration date but no status, so they show `unknown` and the default `active` filter leaves them out: use `\"status\": \"all\"` (every status) or `\"unknown\"` (only records without one) for Texas. A future expiration date alone does not confirm a license is active. Washington excludes individual registrations.\n\nEach call returns up to 10 rows (set `maxResults` from 1 to 10; the default is 10). The response is `{ \"count\", \"results\", \"source\" }`. Keep the `source` credit when you share results.\n\nData: Oregon CCB Active Licenses (public domain); Washington L&I Contractor License Data (ODC Public Domain Dedication); Texas TDLR All Licenses (reused under https://www.tdlr.texas.gov/disclaimer.htm). Each record names its source.",
+    "description": "Search public contractor license records in California, Oregon, Washington and Texas by license number, business name, trade, location or expiration date.\n\nSearch public contractor license records from four state agencies, refreshed daily: California Contractors State License Board (CSLB), Oregon Construction Contractors Board, Washington Labor & Industries and Texas TDLR.\n\nLook up a license number, or search by business name, license type, city, county, ZIP code, status and expiration window. Results include license type and class, status, issue and expiration dates, business name, city, county and ZIP, the source name and link (Washington rows link to the official license lookup), and for Oregon, bond and insurance companies and expiration dates.\n\nWhat it does not include: street addresses, phone numbers, email addresses or separate owner names. A public business name can be a person's name. Texas records carry an expiration date but no status, so they show `unknown` and the default `active` filter leaves them out: use `\"status\": \"all\"` (every status) or `\"unknown\"` (only records without one) for Texas. A future expiration date alone does not confirm a license is active. Washington excludes individual registrations. California uses CSLB classifications such as C10 or B as the license class, shows CLEAR as active and has no ZIP code.\n\nEach call returns up to 10 rows (set `maxResults` from 1 to 10; the default is 10). The response is `{ \"count\", \"results\", \"source\" }`. Keep the `source` credit when you share results.\n\nData: California CSLB License Master (ca.gov public-domain conditions of use); Oregon CCB Active Licenses (public domain); Washington L&I Contractor License Data (ODC Public Domain Dedication); Texas TDLR All Licenses (reused under https://www.tdlr.texas.gov/disclaimer.htm). Each record names its source.",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,
@@ -170,10 +170,10 @@
           "items": {
             "type": "string",
             "maxLength": 2,
-            "pattern": "^(OR|WA|TX)$"
+            "pattern": "^(CA|OR|WA|TX)$"
           },
-          "maxItems": 3,
-          "description": "OR, WA or TX. Leave out to search all three."
+          "maxItems": 4,
+          "description": "CA, OR, WA or TX. Leave out to search all four."
         },
         "licenseTypes": {
           "type": "array",
@@ -182,7 +182,7 @@
             "maxLength": 100
           },
           "maxItems": 20,
-          "description": "Match any part of a license type, class or specialty, such as RGC, Residential General Contractor, ROOFING or A/C Contractor."
+          "description": "Match any part of a license type, class or specialty, such as C10, RGC, Residential General Contractor, ROOFING or A/C Contractor."
         },
         "businessName": {
           "type": "string",

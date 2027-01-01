@@ -23,7 +23,7 @@ Then use it to: (1) check the Majestic Million rank of github.com and wikipedia.
 |---|---|---|
 | `screenshot_page` | A whole web page as one PNG or JPEG, scrolled first so lazy images and late sections load | [Full-Page Screenshot](https://rapidapi.com/dylanryanpulver/api/full-page-screenshot-scrolls-first) |
 | `search_eu_tenders` | EU public procurement notices from TED by keyword, buyer country, CPV code, notice type and date | [EU Tender Search](https://rapidapi.com/dylanryanpulver/api/eu-tender-search-ted) |
-| `search_contractor_licenses` | Contractor license records in Oregon, Washington and Texas by license number, business name, trade, place or expiry | [US Contractor License Lookup](https://rapidapi.com/dylanryanpulver/api/us-contractor-license-lookup-or-wa-tx) |
+| `search_contractor_licenses` | Contractor license records in California, Oregon, Washington and Texas by license number, business name, trade, place or expiry | [US Contractor License Lookup](https://rapidapi.com/dylanryanpulver/api/us-contractor-license-lookup-or-wa-tx) |
 | `domain_rank` | Majestic Million global and TLD rank for up to 10 domains, with referring subnets and IPs | [Domain Rank Checker](https://rapidapi.com/dylanryanpulver/api/domain-rank-checker-majestic-million) |
 | `search_sweden_jobs` | Swedish job ads from Platsbanken by keyword, occupation, municipality, region, remote work and date | [Sweden Job Ads](https://rapidapi.com/dylanryanpulver/api/sweden-job-ads-platsbanken) |
 | `wikipedia_pageviews` | Daily Wikipedia pageviews for up to 10 articles, with 7-day and 30-day change, peak day and a spike flag | [Wikipedia Pageview Trends](https://rapidapi.com/dylanryanpulver/api/wikipedia-pageview-trends) |
